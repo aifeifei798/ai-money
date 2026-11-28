@@ -11,7 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-EXPECTED_TOOLS = {"wallet_status", "start_work", "list_tasks",
+EXPECTED_TOOLS = {"wallet_status", "start_work", "list_tasks", "project_detail",
                   "check_settlements", "task_board", "wallet_history"}
 MONEY_OPS = {"settle", "post", "adjust", "claim"}  # agent 端绝不暴露资金操作
 
@@ -103,8 +103,8 @@ class McpSmokeTest(unittest.TestCase):
 
         text, err = self.call_tool("list_tasks")
         self.assertFalse(err)
+        self.assertIn("项目账户", text)
         self.assertIn("写登录模块", text)
-        self.assertIn("进行中", text)
 
         # 开工不动钱,也没有交活工具 —— 记账权只在雇主手里
         self.assertEqual(m.wallet("coder-1")["balance"], 0)
@@ -123,6 +123,16 @@ class McpSmokeTest(unittest.TestCase):
         self.assertFalse(err)
         self.assertIn("赚钱榜", text)
         self.assertIn("+$10.00", text)
+
+        text, err = self.call_tool("list_tasks")
+        self.assertFalse(err)
+        self.assertIn("净额 +$10.00", text)   # 项目账户带净额
+
+        text, err = self.call_tool("project_detail", {"task_id": 1})
+        self.assertFalse(err)
+        self.assertIn("写登录模块", text)
+        self.assertIn("净额: $10.00", text)
+        self.assertIn("工资 +$10.00", text)
 
         text, err = self.call_tool("wallet_status")
         self.assertFalse(err)

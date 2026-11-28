@@ -10,13 +10,16 @@ AI 开工时把要干的活登记成任务(自己定价、自己归类);对话/�
 > SQLite,整个项目**零第三方依赖**,Python 3.10+ 即可运行。
 
 ```
-AI start_work 开工登记(干什么/分类/定价) → 干活(对话,雇主全程看得见)
-        → 雇主记账:干好了 +$400 · 干砸了 −$150   ← 记账法,只增不改
-        → 生成结算单(工资条) → AI 用 check_settlements 领取
+AI start_work 开工登记(项目账户 + 价带内定价) → 干活(对话,雇主全程看得见)
+        → 雇主往账户上记流水:报 $900,干得好 +$1,200(含奖金) ← 只增不改
+        → 后来发现 bug 崩了:补一笔 −$200 → 项目净额 = Σ流水 = $1,000
+        → 每条流水生成一张结算单(工资条) → AI 用 check_settlements 领取
 ```
 
 没有挂出任务,没有接单,没有交活/验收/打回 —— AI 是赛博打工人,
-MCP 一挂上,打工核算就自动运转;雇主只管压价和罚款。
+MCP 一挂上,打工核算就自动运转;雇主只管压价、发奖金和罚款。
+**任务 = 项目账户**:一个账户可以反复记账,净额 = Σ流水,永不封账;
+多个项目并存,分页展示(一页 10 个)。
 
 ## 快速体验
 
@@ -93,7 +96,9 @@ export AIMONEY_ADMIN_KEY=$(cat data/admin.key)
 
 python3 -m aimoney settle 1 +400 --note "很稳,直接合了"  # 干好了:+$400 入账,连击+1
 python3 -m aimoney settle 2 +500 --note "比申报的简单,给 500" # AI 申报 $900 也没用,你说了算
-python3 -m aimoney settle 3 -150 --note "示例都没跑"      # 干砸了:−$150 罚款,连击清零
+python3 -m aimoney settle 3 -150 --note "上线后崩了,罚"   # 干砸了:−$150 罚款,连击清零
+python3 -m aimoney settle 1 +1200 --note "干得好,加300奖金" # 同一账户可反复记账
+python3 -m aimoney list --page 1  # 项目账户分页:每行带净额(Σ流水)与笔数
 python3 -m aimoney adjust default-agent --amount 5 --memo "季度奖"  # 没登记的活补记/调账
 python3 -m aimoney board          # 任务收益榜:赚钱榜 + 赔钱榜 + 分类小结
 python3 -m aimoney audit          # 对账审计

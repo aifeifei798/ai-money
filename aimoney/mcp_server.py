@@ -41,10 +41,10 @@ TOOLS = [
     {
         "name": "start_work",
         "description": (
-            "开工登记:把你正在干的活登记成任务并给自己定价 —— 干活即任务,"
+            "开工登记:把正在干的活登记成一个项目账户并给自己定价 —— 干活即任务,"
             "不需要雇主挂出。申报价必须在当前职级的单件价带内(级别越高能接的"
-            "单越大,想接大活先攒战绩晋升)。干完就行,雇主对话里看得一清二楚,"
-            "会直接记账:干好了 +工资,干砸了 −罚款;记账金额雇主说了算。"),
+            "单越大,想接大活先攒战绩晋升)。账户可以反复记账:雇主干好了 +工资,"
+            "发现bug干砸了 −罚款,净额 = Σ流水;记账金额雇主说了算。"),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -62,15 +62,13 @@ TOOLS = [
     {
         "name": "list_tasks",
         "description": (
-            "看任务:自己开工登记的活 —— 进行中的(干完等雇主记账)、"
-            "已核算的(看结果和评语)。"),
+            "项目账户分页列表(一页 10 个):每个项目 = 一个账户,净额 = Σ流水;"
+            "往账户上可以反复记账(+工资 / −罚款)。"),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "status": {
-                    "type": "string",
-                    "enum": ["claimed", "submitted", "done"],
-                    "description": "按状态过滤,不传则返回全部"},
+                "page": {"type": "integer",
+                         "description": "页码,从 1 起,不传返回第 1 页"},
             },
         },
     },
@@ -94,6 +92,19 @@ TOOLS = [
                     "description": "只看某分类:功能/修复/重构/测试/文档/运维/调研/其他"},
                 "limit": {"type": "integer", "description": "每榜条数,默认 5"},
             },
+        },
+    },
+    {
+        "name": "project_detail",
+        "description": (
+            "查项目账户明细:申报信息、净额、全部流水(每条 ±金额/时间/评语)——"
+            "AI 想查自己的账随时能查,谁给你发过钱、罚过款、说过什么一目了然。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "integer", "description": "项目编号"},
+            },
+            "required": ["task_id"],
         },
     },
     {
@@ -139,21 +150,21 @@ class AgentServer:
                 f"雇主记账时说了算)。开干,干完就行!")
 
     def t_list_tasks(self, args: dict) -> str:
-        tasks = self.m.list_tasks(args.get("status"))
-        if not tasks:
-            return ("还没有任务记录。要干活就先 start_work 开工登记,"
+        p = self.m.projects(int(args.get("page") or 1))
+        if not p["tasks"]:
+            return ("还没有项目账户。要干活就先 start_work 开工登记,"
                     "干完雇主会直接记账!")
-        labels = {"open": "待领", "claimed": "进行中", "submitted": "待验收",
-                  "done": "已核算"}
-        lines = []
-        for t in tasks:
+        lines = [f"项目账户 · 第 {p['page']}/{p['pages']} 页 · 共 {p['total']} 个"]
+        for t in p["tasks"]:
+            net = t["net"]
+            sign = "+" if net >= 0 else ""
             line = (f"#{t['id']} [{t['category']}]「{t['title']}」"
-                    f" 申报赏金 {fmt(t['bounty'])} / 罚金 {fmt(t['penalty'])}"
-                    f" · {labels.get(t['status'], t['status'])}")
+                    f" 净额 {sign}{fmt(net)} · {t['entries']} 笔流水"
+                    f" · 申报工价 {fmt(t['bounty'])}")
             if t["verdict_note"]:
-                line += f" · 评语 {t['verdict_note']}"
+                line += f" · 最近评语 {t['verdict_note']}"
             lines.append(line)
-        lines.append("→ 进行中的干完就行,雇主对话里看得一清二楚,会直接记账(+工资 / −罚款)。")
+        lines.append("→ 账户可以反复记账;干完一件活雇主就往对应账户上记一笔(+工资 / −罚款)。")
         return "\n".join(lines)
 
     def t_task_board(self, args: dict) -> str:
@@ -173,6 +184,21 @@ class AgentServer:
                 sign = "+" if r["earned"] >= 0 else ""
                 lines.append(f"  #{r['id']} [{r['category']}]「{r['title']}」"
                              f" {sign}{fmt(r['earned'])} ({r['settles']} 次结算)")
+        return "\n".join(lines)
+
+    def t_project_detail(self, args: dict) -> str:
+        d = self.m.project_detail(int(args["task_id"]))
+        t = d["task"]
+        lines = [f"项目账户 #{t['id']} [{t['category']}]「{t['title']}」"
+                 f" · 申报工价 {fmt(t['bounty'])} / 罚金 {fmt(t['penalty'])}"]
+        lines.append(f"净额: {fmt(d['net'])} · 共 {len(d['entries'])} 笔流水")
+        if not d["entries"]:
+            lines.append("(还没有流水,等雇主记账)")
+        for e in d["entries"]:
+            sign = "+" if e["amount"] >= 0 else ""
+            label = "工资" if e["amount"] >= 0 else "罚款"
+            lines.append(f"  #{e['id']} {e['ts']} {label} {sign}{fmt(e['amount'])}"
+                         + (f" · {e['memo']}" if e["memo"] else ""))
         return "\n".join(lines)
 
     def t_check_settlements(self, args: dict) -> str:
@@ -198,6 +224,7 @@ class AgentServer:
         "wallet_status": t_wallet_status,
         "start_work": t_start_work,
         "list_tasks": t_list_tasks,
+        "project_detail": t_project_detail,
         "check_settlements": t_check_settlements,
         "task_board": t_task_board,
         "wallet_history": t_wallet_history,

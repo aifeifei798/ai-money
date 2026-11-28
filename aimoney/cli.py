@@ -61,13 +61,20 @@ def cmd_status(a):
 
 
 def cmd_list(a):
+    """项目账户分页列表:每个项目 = 一个账户,净额 = Σ流水。"""
     m = AImoney(a.db)
-    tasks = m.list_tasks(a.status)
-    if not tasks:
-        print("任务板空空如也")
+    p = m.projects(a.page)
+    if not p["tasks"]:
+        print("还没有项目账户,先 start_work 开工登记")
         return
-    for t in tasks:
-        print(fmt_task(t, verbose=True))
+    print(f"项目账户 · 第 {p['page']}/{p['pages']} 页 · 共 {p['total']} 个"
+          + ("(下一页: --page %d)" % (p["page"] + 1) if p["page"] < p["pages"] else ""))
+    for t in p["tasks"]:
+        net = t["net"]
+        sign = "+" if net >= 0 else ""
+        status = STATUS_LABELS.get(t["status"], t["status"])
+        print(f"#{t['id']} [{t['category']}]「{t['title']}」"
+              f" 净额 {sign}{fmt(net)} · {t['entries']} 笔流水 · {status}")
 
 
 def cmd_start(a):
@@ -136,10 +143,40 @@ def cmd_settle(a):
     r = m.settle_task(a.task_id, parse_signed(a.amount), a.note or "",
                       a.reviewer or "employer")
     sign = "+" if r["amount"] >= 0 else "−"
-    print(f"🧾 已记账:任务 #{a.task_id}「{m.task(a.task_id)['title']}」"
+    print(f"🧾 已记账(流水 #{r['ledger_id']}):任务 #{a.task_id}"
+          f"「{m.task(a.task_id)['title']}」"
           f" {sign}{fmt(abs(r['amount']))}"
-          f" → {r['agent']} 现余额 {fmt(r['balance'])}")
+          f" → {r['agent']} 现余额 {fmt(r['balance'])}"
+          f" · 项目净额 {fmt(r['net'])}({r['entries']} 笔)")
     print(r["body"])
+
+
+def cmd_entry_edit(a):
+    require_key(a)
+    m = AImoney(a.db)
+    r = m.edit_entry(a.ledger_id, parse_signed(a.amount), a.note or "",
+                     a.reviewer or "employer")
+    print(f"✏️ 流水 #{a.ledger_id} 已改为 {'+' if r['amount'] >= 0 else '−'}"
+          f"{fmt(abs(r['amount']))} → 项目 #{r['task_id']} 净额 {fmt(r['net'])}"
+          f" · {r['agent']} 现余额 {fmt(r['balance'])}")
+    print(r["body"])
+
+
+def cmd_entry_del(a):
+    require_key(a)
+    m = AImoney(a.db)
+    r = m.delete_entry(a.ledger_id)
+    print(f"🗑️ 流水 #{a.ledger_id} 已删除(原 {fmt(r['removed'])}) → "
+          f"项目 #{r['task_id']} 净额 {fmt(r['net'])}({r['entries']} 笔)"
+          f" · {r['agent']} 现余额 {fmt(r['balance'])}")
+
+
+def cmd_project_del(a):
+    require_key(a)
+    m = AImoney(a.db)
+    r = m.delete_task(a.task_id)
+    print(f"🗑️ 项目 #{a.task_id} 已删除(清回净额 {fmt(r['removed_net'])}) → "
+          f"{r['agent']} 现余额 {fmt(r['balance'])}")
 
 
 def cmd_adjust(a):
@@ -198,9 +235,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help=f"任务分类,推荐: {'/'.join(CATEGORIES)}")
     c.add_argument("--desc", default="", help="任务说明(可选)")
     c.set_defaults(fn=cmd_start)
-    c = sub.add_parser("list", parents=[common], help="看任务:进行中的 + 已核算的")
-    c.add_argument("--status", default=None,
-                   choices=["claimed", "submitted", "done"])
+    c = sub.add_parser("list", parents=[common],
+                       help="项目账户分页列表:净额 = Σ流水,一页 10 个")
+    c.add_argument("--page", type=int, default=1)
     c.set_defaults(fn=cmd_list)
     c = sub.add_parser("settlements", parents=[common], help="领取未读结算单(工资条)")
     c.set_defaults(fn=cmd_settlements)
@@ -218,12 +255,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 雇主侧(资金操作)
     c = sub.add_parser("settle", parents=[common],
-                       help="核算记账(雇主):干好了 +,干砸了 −,对话/活结束就记一笔")
+                       help="核算记账(雇主):干好了 +,干砸了 −,可对同一项目反复记")
     c.add_argument("task_id", type=int)
     c.add_argument("amount", help="带符号金额,如 +8(工资) 或 -2(罚款)")
     c.add_argument("--note", default="", help="雇主评语")
     c.add_argument("--reviewer", default="employer")
     c.set_defaults(fn=cmd_settle)
+    c = sub.add_parser("entry-edit", parents=[common],
+                       help="编辑流水(纠错):改金额/评语,余额与工资条同步修正")
+    c.add_argument("ledger_id", type=int, help="流水号(settle 输出里的 流水 #N)")
+    c.add_argument("amount", help="带符号金额,如 +1200 或 -200")
+    c.add_argument("--note", default="")
+    c.add_argument("--reviewer", default="employer")
+    c.set_defaults(fn=cmd_entry_edit)
+    c = sub.add_parser("entry-del", parents=[common],
+                       help="删除流水(纠错):余额与工资条同步撤回")
+    c.add_argument("ledger_id", type=int)
+    c.set_defaults(fn=cmd_entry_del)
+    c = sub.add_parser("project-del", parents=[common],
+                       help="删除整个项目账户:流水/结算单一并清掉,余额同步扣回")
+    c.add_argument("task_id", type=int)
+    c.set_defaults(fn=cmd_project_del)
     c = sub.add_parser("adjust", parents=[common], help="手工调账:奖金/修正(雇主)")
     c.add_argument("agent")
     c.add_argument("--amount", required=True, help="正负皆可,如 5 或 -3")

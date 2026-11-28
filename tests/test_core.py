@@ -113,8 +113,7 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(w["total_earned"], 1000)
         self.assertEqual(w["streak"], 1)
         t = self.m.task(1)
-        self.assertEqual(t["status"], "done")
-        self.assertEqual(t["verdict"], "+")
+        self.assertEqual(t["status"], "claimed")   # 项目账户持续开着
         self.assertEqual(len(self.m.check_settlements("coder")), 1)
 
     def test_settle_amount_is_employers_call(self):
@@ -135,19 +134,26 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(w["balance"], 60000 - 20000)
         self.assertEqual(w["streak"], 0)     # 差评清零连击
         t = self.m.task(1)
-        self.assertEqual(t["status"], "done")   # 记完即完结,没有打回
-        self.assertEqual(t["verdict"], "-")
+        self.assertEqual(t["status"], "claimed")  # 账户持续开着,后续还能补记
 
     def test_settle_zero_rejected(self):
         self.m.start_work("coder", "活", 10000)
         with self.assertRaises(CoreError):
             self.m.settle_task(1, 0)
 
-    def test_settle_twice_rejected(self):
-        self.m.start_work("coder", "活", 10000)
-        self.m.settle_task(1, 10000)
-        with self.assertRaises(CoreError):
-            self.m.settle_task(1, -50)   # 已完结不能重复记账
+    def test_account_accumulates_entries(self):
+        """项目账户反复记账:报 $900 → +$1,200(干得好加奖金) → −$200(发现bug) → 净 $1,000。"""
+        self.m.start_work("coder", "写个大功能", 90000)
+        r1 = self.m.settle_task(1, 120000, note="干得好,加300奖金")
+        self.assertEqual(r1["net"], 120000)
+        r2 = self.m.settle_task(1, -20000, note="后面发现bug崩溃了,罚款")
+        self.assertEqual(r2["net"], 100000)          # 1200 - 200 = 1000
+        self.assertEqual(self.m.wallet("coder")["balance"], 100000)
+        self.assertEqual(r2["entries"], 2)           # 账户上两条流水
+        self.assertEqual(len(self.m.check_settlements("coder")), 2)  # 每条流水一张工资条
+        # 收益榜按净额排
+        b = self.m.task_board()
+        self.assertEqual(b["earn"][0]["net"] if "net" in b["earn"][0] else b["earn"][0]["earned"], 100000)
 
     def test_settle_can_sink_into_debt(self):
         self.m.start_work("coder", "砸了的活", 10000, 50000)
@@ -166,6 +172,87 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(self.m.wallet("coder")["total_earned"], 500)  # 负调账不算收入
         with self.assertRaises(CoreError):
             self.m.adjust("coder", 0)
+
+    def test_edit_entry_corrects_everything(self):
+        """编辑流水:净额/余额/工资条同步修正,audit 依然平账。"""
+        self.m.start_work("coder", "大功能", 90000)
+        r = self.m.settle_task(1, 120000, note="干得好,加奖金")
+        led_id = r["ledger_id"]
+        r2 = self.m.edit_entry(led_id, 100000, note="其实没干完,改 1 千")
+        self.assertEqual(r2["net"], 100000)
+        self.assertEqual(self.m.wallet("coder")["balance"], 100000)
+        # 工资条重新生成
+        bodies = self.m.check_settlements("coder")
+        self.assertEqual(len(bodies), 1)
+        self.assertIn("$1,000.00", bodies[0])
+        self.assertIn("其实没干完", bodies[0])
+        self.assertTrue(self.m.audit()["ok"])
+
+    def test_edit_entry_sign_flip_resets_streak(self):
+        self.m.start_work("coder", "活", 90000)
+        self.m.settle_task(1, 50000)
+        self.assertEqual(self.m.wallet("coder")["streak"], 1)
+        self.m.edit_entry(1, -30000)  # 改成罚款 → 连击清零
+        self.assertEqual(self.m.wallet("coder")["streak"], 0)
+        self.assertEqual(self.m.wallet("coder")["balance"], -30000)
+
+    def test_delete_entry_reverts_balance(self):
+        self.m.start_work("coder", "活", 90000)
+        r = self.m.settle_task(1, 60000)
+        r2 = self.m.delete_entry(r["ledger_id"])
+        self.assertEqual(r2["net"], 0)
+        self.assertEqual(r2["entries"], 0)
+        w = self.m.wallet("coder")
+        self.assertEqual(w["balance"], 0)
+        self.assertEqual(w["total_earned"], 0)
+        self.assertEqual(len(self.m.check_settlements("coder")), 0)  # 工资条撤回
+        self.assertTrue(self.m.audit()["ok"])
+
+    def test_delete_task_cleans_all(self):
+        self.m.start_work("coder", "多笔流水项目", 90000)
+        self.m.settle_task(1, 120000)
+        self.m.settle_task(1, -20000)
+        r = self.m.delete_task(1)
+        self.assertEqual(r["removed_net"], 100000)
+        self.assertEqual(self.m.wallet("coder")["balance"], 0)
+        self.assertIsNone(self.m.task(1))
+        self.assertEqual(self.m.projects(1)["total"], 0)
+        self.assertTrue(self.m.audit()["ok"])
+
+    def test_legacy_settlement_backfill(self):
+        """老库的结算单没有 ledger_id,打开时按写入顺序回填。"""
+        self.m.start_work("coder", "活", 10000)
+        self.m.settle_task(1, 10000)
+        import sqlite3
+        db = Path(self.tmp.name) / "t.db"
+        conn = sqlite3.connect(db)
+        conn.execute("UPDATE settlements SET ledger_id=NULL")
+        conn.commit()
+        conn.close()
+        m2 = AImoney(db)  # 重新打开触发回填
+        row = m2.store.q1("SELECT ledger_id FROM settlements")
+        self.assertIsNotNone(row["ledger_id"])
+        self.assertEqual(row["ledger_id"], 1)
+
+    def test_project_detail(self):
+        self.m.start_work("coder", "查账项目", 90000, category="功能")
+        self.m.settle_task(1, 50000, note="第一笔")
+        d = self.m.project_detail(1)
+        self.assertEqual(d["net"], 50000)
+        self.assertEqual(len(d["entries"]), 1)
+        self.assertEqual(d["entries"][0]["memo"], "第一笔")
+        self.assertEqual(d["task"]["category"], "功能")
+
+    def test_projects_pagination(self):
+        for i in range(12):
+            self.m.start_work("coder", f"项目{i}", 10000)
+        p1 = self.m.projects(1)
+        p2 = self.m.projects(2)
+        self.assertEqual(p1["total"], 12)
+        self.assertEqual(len(p1["tasks"]), 10)   # 一页 10 个
+        self.assertEqual(len(p2["tasks"]), 2)
+        self.assertEqual(p1["page"], 1)
+        self.assertEqual([t["id"] for t in p1["tasks"]][0], 12)  # 按 id 倒序
 
     def test_task_board(self):
         self.m.start_work("coder", "修复乱码", 60000, category="修复")

@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS settlements (
     verdict_note TEXT NOT NULL DEFAULT '',
     reviewer     TEXT NOT NULL DEFAULT '',
     body         TEXT NOT NULL,
-    read         INTEGER NOT NULL DEFAULT 0
+    read         INTEGER NOT NULL DEFAULT 0,
+    ledger_id    INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_settlements_agent ON settlements(agent, read);
 """
@@ -103,6 +104,27 @@ class Store:
             if "category" not in cols:
                 conn.execute(
                     "ALTER TABLE tasks ADD COLUMN category TEXT NOT NULL DEFAULT '其他'")
+            # 旧库迁移:settlements 补 ledger_id(流水编辑/删除时同步工资条)
+            scols = {r[1] for r in conn.execute("PRAGMA table_info(settlements)")}
+            if "ledger_id" not in scols:
+                conn.execute("ALTER TABLE settlements ADD COLUMN ledger_id INTEGER")
+            # 回填(幂等):同一任务下按写入顺序配对未关联的流水/结算单
+            # —— 两者在同一事务里成对写入,顺序天然一致
+            nulls = conn.execute(
+                "SELECT id, task_id FROM settlements WHERE ledger_id IS NULL"
+                " ORDER BY id").fetchall()
+            for srow in nulls:
+                led = conn.execute(
+                    "SELECT id FROM ledger WHERE task_id=? ORDER BY id",
+                    (srow["task_id"],)).fetchall()
+                sets = conn.execute(
+                    "SELECT id FROM settlements WHERE task_id=? ORDER BY id",
+                    (srow["task_id"],)).fetchall()
+                idx = next(i for i, x in enumerate(sets) if x["id"] == srow["id"])
+                if idx < len(led):
+                    conn.execute(
+                        "UPDATE settlements SET ledger_id=? WHERE id=?",
+                        (led[idx]["id"], srow["id"]))
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=15)

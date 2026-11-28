@@ -11,7 +11,11 @@
 
 <header class="topbar">
   <div class="wrap topbar-inner">
-    <div class="brand">aimoney<span class="tag">雇主记账台</span></div>
+    <div class="brand">aimoney<span class="tag">AI 打工钱包</span></div>
+    <nav class="tabs" role="tablist" aria-label="页面切换">
+      <button id="tabBtnBoard" class="tab" role="tab" aria-selected="true">看板</button>
+      <button id="tabBtnDesk" class="tab" role="tab" aria-selected="false">记账台</button>
+    </nav>
     <div class="keybox">
       <label for="adminKey">雇主密钥</label>
       <input id="adminKey" type="password" autocomplete="off"
@@ -25,55 +29,88 @@
 
 <main class="wrap">
 
-  <section class="hero" aria-labelledby="heroTitle">
-    <h1 id="heroTitle">记账台</h1>
-    <p class="lede">对话即核算:AI 干的活记在这里,干好了 +工资,干砸了 −罚款,账只增不改。</p>
-    <div id="reviewQueue" aria-busy="true">
-      <div class="skeleton">正在读取待核算任务……</div>
-    </div>
-  </section>
-
-  <section class="section" aria-labelledby="boardTitle">
-    <div class="section-head">
-      <h2 id="boardTitle">任务板</h2>
-      <span class="count" id="taskCount"></span>
-    </div>
-    <div class="filters" role="group" aria-label="按状态筛选">
-      <button class="chip" data-f="all" aria-pressed="true">全部</button>
-      <button class="chip" data-f="claimed" aria-pressed="false">进行中</button>
-      <button class="chip" data-f="done" aria-pressed="false">已核算</button>
-    </div>
-    <div id="taskList" class="rows" aria-live="polite"></div>
-  </section>
-
-  <section class="section two-col">
-    <div aria-labelledby="walletTitle">
-      <h2 id="walletTitle">AI 钱包</h2>
+  <!-- ============ Tab 1:看板 ============ -->
+  <div id="tabBoard">
+    <section class="hero" aria-labelledby="walletTitle">
+      <h1 id="walletTitle">AI 钱包</h1>
+      <p class="lede">赛博打工人的钱袋:干好了 +,干砸了 −,余额可以为负。</p>
       <div id="walletGrid" class="wallet-grid"></div>
-    </div>
-    <div aria-labelledby="boardTitle2">
-      <h2 id="boardTitle2">任务收益榜</h2>
+    </section>
+
+    <section class="section" aria-labelledby="rankTitle">
+      <h2 id="rankTitle">任务收益榜</h2>
       <p class="count" id="catSummary"></p>
       <div id="earnList" class="rows board-list" aria-label="赚钱榜"></div>
       <div id="loseList" class="rows board-list" aria-label="赔钱榜"></div>
-    </div>
-  </section>
+    </section>
 
-  <section class="section" aria-labelledby="ledgerTitle">
-    <div class="section-head">
-      <h2 id="ledgerTitle">流水</h2>
-      <span class="count">最近 30 笔</span>
-    </div>
-    <div id="ledgerList" class="rows ledger" aria-live="polite"></div>
-  </section>
+    <section class="section" aria-labelledby="ledgerTitle">
+      <div class="section-head">
+        <h2 id="ledgerTitle">流水</h2>
+        <span class="count">最近 30 笔</span>
+      </div>
+      <div id="ledgerList" class="rows ledger" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <!-- ============ Tab 2:记账台 ============ -->
+  <div id="tabDesk" hidden>
+    <section class="hero" aria-labelledby="deskTitle">
+      <h1 id="deskTitle">记账台</h1>
+      <p class="lede">每个项目 = 一个账户:开工登记报价,账一笔笔往上记,净额 = Σ流水;点项目进详情记账。</p>
+
+      <div id="deskList">
+        <div class="section-head">
+          <h2>项目账户</h2>
+          <span class="count" id="taskCount"></span>
+        </div>
+        <div id="taskList" class="rows" aria-live="polite"></div>
+        <div class="pager">
+          <button id="prevPage" class="btn btn-compact" type="button">上一页</button>
+          <span class="count" id="pageInfo"></span>
+          <button id="nextPage" class="btn btn-compact" type="button">下一页</button>
+        </div>
+      </div>
+
+      <div id="projectDetail" hidden>
+        <button id="backToList" class="btn btn-compact" type="button">← 返回项目列表</button>
+        <div id="detailHead"></div>
+        <h2>记账历史</h2>
+        <div id="entryRows" class="rows ledger" aria-live="polite"></div>
+        <h2>新增一笔</h2>
+        <form id="entryForm" novalidate>
+          <div class="form-grid">
+            <div class="field">
+              <label for="e-amount">实际金额($,不带符号)</label>
+              <input id="e-amount" type="text" inputmode="decimal" placeholder="例如:1200 或 300.50">
+              <p class="err" id="e-amountErr" hidden></p>
+            </div>
+            <div class="field wide">
+              <label for="e-note">雇主说明</label>
+              <input id="e-note" type="text" placeholder="例如:干得好,加 300 奖金 / 上线后崩了,罚">
+            </div>
+          </div>
+          <div class="form-foot">
+            <button type="button" class="btn btn-primary" id="btnCredit">记入账 +</button>
+            <button type="button" class="btn btn-danger" id="btnFine">记罚款 −</button>
+            <span class="count" id="entryMsg" role="status"></span>
+          </div>
+        </form>
+        <div class="danger-zone">
+          <button id="delProject" class="btn btn-danger" type="button">删除此项目</button>
+          <span class="count">连流水带工资条一起清,余额同步扣回</span>
+        </div>
+      </div>
+    </section>
+  </div>
 
 </main>
 
 <footer>
   <div class="wrap">
     <p id="auditLine">对账:检测中……</p>
-    <p>密钥只放在雇主侧(本页与 CLI);agent 环境不配 AIMONEY_ADMIN_KEY,agent 侧没有发钱入口。
-       定期运行 <code>aimoney audit</code> 可复核账本。</p>
+    <p>密钥只放在雇主侧(本页与 CLI);AI 环境不配 AIMONEY_ADMIN_KEY,AI 侧没有发钱入口,
+       但可以随时用 project_detail 查自己的账。定期运行 <code>aimoney audit</code> 可复核账本。</p>
   </div>
 </footer>
 

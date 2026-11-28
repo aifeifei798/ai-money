@@ -39,7 +39,7 @@ def state_payload(m: AImoney) -> dict:
         " ORDER BY id DESC LIMIT 10")
     audit = m.audit()
     return {
-        "tasks": m.list_tasks(),
+        "tasks": m.projects(page=None)["tasks"],  # 带净额/笔数,前端分页
         "wallets": wallets,
         "board": m.task_board(None, 5),
         "ledger": [dict(r) for r in rows],
@@ -87,6 +87,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, state_payload(self.m))
             except Exception as e:  # 数据层异常也要给前端可读信息
                 self._json(500, {"error": str(e)})
+        elif route.startswith("/api/project/"):
+            try:
+                task_id = int(route.rsplit("/", 1)[1])
+                self._json(200, self.m.project_detail(task_id))
+            except ValueError:
+                self._json(400, {"error": "项目编号格式不对"})
+            except CoreError as e:
+                self._json(404, {"error": str(e)})
+            except Exception as e:
+                self._json(500, {"error": str(e)})
         elif route in ("/", "/index.html"):
             self._static("index.html")
         else:
@@ -96,7 +106,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = self.path.split("?")[0]
-        if route != "/api/settle":
+        allowed = ("/api/settle", "/api/entry/edit", "/api/entry/delete",
+                   "/api/project/delete")
+        if route not in allowed:
             self._json(404, {"error": "not found"})
             return
         try:
@@ -107,12 +119,21 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")
-            result = self.m.settle_task(
-                int(body["task_id"]), int(body["amount_fen"]),
-                str(body.get("note") or ""), "web-boss")
+            if route == "/api/settle":
+                result = self.m.settle_task(
+                    int(body["task_id"]), int(body["amount_fen"]),
+                    str(body.get("note") or ""), "web-boss")
+            elif route == "/api/entry/edit":
+                result = self.m.edit_entry(
+                    int(body["ledger_id"]), int(body["amount_fen"]),
+                    str(body.get("note") or ""), "web-boss")
+            elif route == "/api/entry/delete":
+                result = self.m.delete_entry(int(body["ledger_id"]))
+            else:  # /api/project/delete
+                result = self.m.delete_task(int(body["task_id"]))
             self._json(200, result)
         except (KeyError, ValueError, TypeError):
-            self._json(400, {"error": "请求字段缺失或格式不对:检查 task_id/amount_fen。"})
+            self._json(400, {"error": "请求字段缺失或格式不对:检查 task_id/amount_fen/ledger_id。"})
         except CoreError as e:
             self._json(400, {"error": str(e)})
         except Exception as e:

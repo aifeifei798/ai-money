@@ -83,10 +83,12 @@ def render_status(s: dict) -> str:
 
 
 def render_settlement(s: dict, task: dict, amount: int,
-                      note: str, reviewer: str) -> str:
-    """结算单全文(生成后存库,agent 领取时原样展示)。
+                      note: str, reviewer: str,
+                      net: int | None = None, entries: int | None = None) -> str:
+    """结算单全文(生成后存库,AI 领取时原样展示)。
 
-    记账式:amount > 0 是挣到的工资,amount < 0 是扣掉的罚款。
+    记账式:amount > 0 是挣到的工资,amount < 0 是扣掉的罚款;
+    net/entries 是记账后该项目账户的净额与笔数(流水账,可反复记)。
     """
     title = task.get("title", f"#{task.get('id')}")
     cat = task.get("category") or "其他"
@@ -99,5 +101,10 @@ def render_settlement(s: dict, task: dict, amount: int,
     if note:
         settle_line += f" · 雇主评语: {note}"
     lines.append(settle_line)
+    if net is not None:
+        tail = f"[📒 项目账户] 净额: {fmt(net)}"
+        if entries is not None:
+            tail += f" · 已记 {entries} 笔"
+        lines.append(tail)
     lines.append(_tip_lines(s))
     return "\n".join(lines)

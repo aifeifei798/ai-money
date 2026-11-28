@@ -116,12 +116,13 @@ class AImoney:
 
     def settle_task(self, task_id: int, amount_fen: int, note: str = "",
                     reviewer: str = "employer") -> dict:
-        """核算记账:对话/活结束就记一笔 —— 干好了 +,干砸了 −。
+        """核算记账:往项目账户上记一条流水 —— 干好了 +,干砸了 −。
 
-        这是雇主侧唯一的资金动作:
-        - 金额由雇主定(agent 申报的赏金/罚金只是参考,改价权天然内嵌);
+        任务 = 项目账户,可以反复记账:先 +1200(干得好,加奖金),
+        过几天发现 bug 崩了再补 −200,项目净额 = Σ流水。
+        - 金额由雇主定(AI 申报的工价只是参考);
         - amount > 0:挣到工资,连击 +1;amount < 0:扣罚款,连击清零;
-        - 任务记完即完结,没有交活、验收、打回/返工这些中间态。
+        - 每条流水都生成一张结算单(工资条),账本只追加、永不改写。
         """
         if amount_fen == 0:
             raise CoreError("记账金额不能为 0:干好了 +,干砸了 −")
@@ -129,11 +130,9 @@ class AImoney:
             task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
             if task is None:
                 raise CoreError(f"任务 #{task_id} 不存在")
-            if task["status"] not in ("claimed", "submitted"):  # submitted 为旧账本遗留
-                raise CoreError(f"任务 #{task_id} 已核算完结,不能重复记账")
             agent = task["assignee"]
             if not agent:
-                raise CoreError("任务还没有 agent 领走,无从记账")
+                raise CoreError("任务还没有指派 agent,无从记账")
 
             kind = "pay" if amount_fen > 0 else "penalty"
             verdict = "+" if amount_fen > 0 else "-"
@@ -152,21 +151,141 @@ class AImoney:
                 "INSERT INTO ledger(ts, agent, amount, kind, task_id, verdict, reviewer, memo)"
                 " VALUES(?,?,?,?,?,?,?,?)",
                 (ts, agent, amount_fen, kind, task_id, verdict, reviewer, memo))
+            ledger_id = conn.execute("SELECT last_insert_rowid() AS i").fetchone()["i"]
 
-            conn.execute(
-                "UPDATE tasks SET status='done', verdict=?, verdict_note=?, reviewer=?,"
-                " settled_at=? WHERE id=?",
-                (verdict, memo, reviewer, ts, task_id))
+            net = conn.execute(
+                "SELECT COALESCE(SUM(amount),0) AS n FROM ledger WHERE task_id=?",
+                (task_id,)).fetchone()["n"]
+            entries = conn.execute(
+                "SELECT COUNT(*) AS c FROM ledger WHERE task_id=?",
+                (task_id,)).fetchone()["c"]
 
             snapshot = self._snapshot(conn, agent)
             body = paystub.render_settlement(snapshot, dict(task), amount_fen,
-                                             memo, reviewer)
+                                             memo, reviewer, net=net, entries=entries)
             conn.execute(
                 "INSERT INTO settlements(ts, agent, task_id, amount, verdict,"
-                " verdict_note, reviewer, body) VALUES(?,?,?,?,?,?,?,?)",
-                (ts, agent, task_id, amount_fen, verdict, memo, reviewer, body))
+                " verdict_note, reviewer, body, ledger_id) VALUES(?,?,?,?,?,?,?,?,?)",
+                (ts, agent, task_id, amount_fen, verdict, memo, reviewer, body, ledger_id))
         return {"task_id": task_id, "agent": agent, "amount": amount_fen,
+                "ledger_id": ledger_id, "net": net, "entries": entries,
                 "balance": new_balance, "body": body}
+
+    def edit_entry(self, ledger_id: int, amount_fen: int, note: str = "",
+                   reviewer: str = "employer") -> dict:
+        """编辑流水(纠错):改金额/评语,钱包余额与工资条同步修正。
+
+        编辑后净额 = Σ流水依然成立;符号翻转时连击清零重新计数。
+        """
+        if amount_fen == 0:
+            raise CoreError("记账金额不能为 0")
+        with self.store.tx() as conn:
+            row = conn.execute("SELECT * FROM ledger WHERE id=?", (ledger_id,)).fetchone()
+            if row is None:
+                raise CoreError(f"流水 #{ledger_id} 不存在")
+            task = conn.execute("SELECT * FROM tasks WHERE id=?",
+                                (row["task_id"],)).fetchone()
+            agent = row["agent"]
+            delta = amount_fen - row["amount"]
+            old_sign = "+" if row["amount"] > 0 else "-"
+            new_sign = "+" if amount_fen > 0 else "-"
+
+            self._ensure_wallet(conn, agent)
+            w = conn.execute("SELECT * FROM wallets WHERE agent=?", (agent,)).fetchone()
+            new_balance = w["balance"] + delta
+            new_earned = w["total_earned"] + (max(amount_fen, 0) - max(row["amount"], 0))
+            new_streak = 0 if old_sign != new_sign else w["streak"]
+            conn.execute(
+                "UPDATE wallets SET balance=?, total_earned=?, streak=? WHERE agent=?",
+                (new_balance, new_earned, new_streak, agent))
+
+            kind = "pay" if amount_fen > 0 else "penalty"
+            memo = note.strip()[:500]
+            conn.execute(
+                "UPDATE ledger SET amount=?, kind=?, verdict=?, memo=? WHERE id=?",
+                (amount_fen, kind, new_sign, memo, ledger_id))
+
+            net = conn.execute(
+                "SELECT COALESCE(SUM(amount),0) AS n FROM ledger WHERE task_id=?",
+                (task["id"],)).fetchone()["n"]
+            entries = conn.execute(
+                "SELECT COUNT(*) AS c FROM ledger WHERE task_id=?",
+                (task["id"],)).fetchone()["c"]
+
+            snapshot = self._snapshot(conn, agent)
+            body = paystub.render_settlement(snapshot, dict(task), amount_fen,
+                                             memo, reviewer, net=net, entries=entries)
+            conn.execute("DELETE FROM settlements WHERE ledger_id=?", (ledger_id,))
+            conn.execute(
+                "INSERT INTO settlements(ts, agent, task_id, amount, verdict,"
+                " verdict_note, reviewer, body, ledger_id) VALUES(?,?,?,?,?,?,?,?,?)",
+                (now(), agent, task["id"], amount_fen, new_sign, memo, reviewer,
+                 body, ledger_id))
+        return {"ledger_id": ledger_id, "task_id": task["id"], "agent": agent,
+                "amount": amount_fen, "net": net, "entries": entries,
+                "balance": new_balance, "body": body}
+
+    def delete_entry(self, ledger_id: int) -> dict:
+        """删除流水(纠错):钱包余额与工资条同步撤回。"""
+        with self.store.tx() as conn:
+            row = conn.execute("SELECT * FROM ledger WHERE id=?", (ledger_id,)).fetchone()
+            if row is None:
+                raise CoreError(f"流水 #{ledger_id} 不存在")
+            agent = row["agent"]
+            self._ensure_wallet(conn, agent)
+            conn.execute(
+                "UPDATE wallets SET balance=balance-?,"
+                " total_earned=total_earned-MAX(?,0) WHERE agent=?",
+                (row["amount"], row["amount"], agent))
+            conn.execute("DELETE FROM ledger WHERE id=?", (ledger_id,))
+            conn.execute("DELETE FROM settlements WHERE ledger_id=?", (ledger_id,))
+            net = conn.execute(
+                "SELECT COALESCE(SUM(amount),0) AS n FROM ledger WHERE task_id=?",
+                (row["task_id"],)).fetchone()["n"]
+            entries = conn.execute(
+                "SELECT COUNT(*) AS c FROM ledger WHERE task_id=?",
+                (row["task_id"],)).fetchone()["c"]
+            w = conn.execute("SELECT * FROM wallets WHERE agent=?", (agent,)).fetchone()
+        return {"ledger_id": ledger_id, "task_id": row["task_id"], "agent": agent,
+                "removed": row["amount"], "net": net, "entries": entries,
+                "balance": w["balance"]}
+
+    def delete_task(self, task_id: int) -> dict:
+        """删除整个项目账户:流水、结算单一并清掉,钱包余额同步扣回。"""
+        with self.store.tx() as conn:
+            task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if task is None:
+                raise CoreError(f"任务 #{task_id} 不存在")
+            agent = task["assignee"]
+            sums = conn.execute(
+                "SELECT COALESCE(SUM(amount),0) AS total,"
+                " COALESCE(SUM(MAX(amount,0)),0) AS earned"
+                " FROM ledger WHERE task_id=?", (task_id,)).fetchone()
+            if agent:
+                self._ensure_wallet(conn, agent)
+                conn.execute(
+                    "UPDATE wallets SET balance=balance-?,"
+                    " total_earned=total_earned-? WHERE agent=?",
+                    (sums["total"], sums["earned"], agent))
+            conn.execute("DELETE FROM ledger WHERE task_id=?", (task_id,))
+            conn.execute("DELETE FROM settlements WHERE task_id=?", (task_id,))
+            conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+            w = (conn.execute("SELECT * FROM wallets WHERE agent=?",
+                              (agent,)).fetchone() if agent else None)
+        return {"task_id": task_id, "agent": agent,
+                "removed_net": sums["total"],
+                "balance": w["balance"] if w else 0}
+
+    def project_detail(self, task_id: int) -> dict:
+        """项目账户详情:申报信息 + 净额 + 全部流水(给 AI/雇主查账)。"""
+        task = self.task(task_id)
+        if task is None:
+            raise CoreError(f"任务 #{task_id} 不存在")
+        entries = [dict(r) for r in self.store.q(
+            "SELECT id, ts, amount, kind, verdict, reviewer, memo FROM ledger"
+            " WHERE task_id=? ORDER BY id DESC", (task_id,))]
+        net = sum(e["amount"] for e in entries)
+        return {"task": task, "net": net, "entries": entries}
 
     def adjust(self, agent: str, amount_fen: int, memo: str = "",
                actor: str = "employer") -> dict:
@@ -242,6 +361,29 @@ class AImoney:
         else:
             rows = self.store.q("SELECT * FROM tasks ORDER BY id DESC")
         return [dict(r) for r in rows]
+
+    # 项目分页大小:任务列表/记账台一页 10 个
+    PER_PAGE = 10
+
+    def projects(self, page: int | None = 1) -> dict:
+        """项目账户分页列表:每个项目带净额(Σ流水)与笔数。
+
+        page=None 返回全部;page 从 1 起,每页 PER_PAGE 个,按 id 倒序。
+        """
+        rows = self.store.q(
+            "SELECT t.*, COALESCE(SUM(l.amount),0) AS net, COUNT(l.id) AS entries"
+            " FROM tasks t LEFT JOIN ledger l ON l.task_id=t.id"
+            " GROUP BY t.id ORDER BY t.id DESC")
+        items = [dict(r) for r in rows]
+        total = len(items)
+        pages = max(1, -(-total // self.PER_PAGE))
+        if page is None:
+            view = items
+            page = 1
+        else:
+            page = max(1, page)
+            view = items[(page - 1) * self.PER_PAGE: page * self.PER_PAGE]
+        return {"tasks": view, "page": page, "pages": pages, "total": total}
 
     def my_tasks(self, agent: str) -> list[dict]:
         rows = self.store.q(
