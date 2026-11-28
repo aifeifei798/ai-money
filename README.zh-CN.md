@@ -1,0 +1,214 @@
+# aimoney — AI Agent 钱包与计件工资系统
+
+**[English](README.md)** | 中文
+
+
+给 AI 配一个钱包:**干活即任务,对话即核算,记账式发钱**。
+AI 开工时把要干的活登记成任务(自己定价、自己归类);对话/活一结束,雇主直接
+记一笔 —— **干好了 +工资,干砸了 −罚款**,余额可以砸成负数。AI 通过 MCP 工具
+随时看到自己的余额、连击、等级和**任务收益榜**(赚钱榜/赔钱榜,按分类统计),
+结算时收到一张「工资条」—— 激励闭环就这么转起来。
+
+> v1 是**虚拟记账币**(单位 $,只记账,不接真实支付通道)。数据库是单文件
+> SQLite,整个项目**零第三方依赖**,Python 3.10+ 即可运行。
+
+```
+AI start_work 开工登记(项目账户 + 价带内定价) → 干活(对话,雇主全程看得见)
+        → 雇主往账户上记流水:报 $900,干得好 +$1,200(含奖金) ← 只增不改
+        → 后来发现 bug 崩了:补一笔 −$200 → 项目净额 = Σ流水 = $1,000
+        → 每条流水生成一张结算单(工资条) → AI 用 check_settlements 领取
+```
+
+没有挂出任务,没有接单,没有交活/验收/打回 —— AI 是赛博打工人,
+MCP 一挂上,打工核算就自动运转;雇主只管压价、发奖金和罚款。
+**任务 = 项目账户**:一个账户可以反复记账,净额 = Σ流水,永不封账;
+多个项目并存,分页展示(一页 10 个)。
+
+## 快速体验
+
+```bash
+bash examples/demo.sh        # 完整走一遍:开工→记账(+/−)→收益榜→对账
+./serve.sh start             # 记账台:http://127.0.0.1:17788(见下「服务管理」)
+```
+
+## 服务管理(serve.sh)
+
+```bash
+./serve.sh install   # 环境检查(python3>=3.10/sqlite)+ 生成雇主密钥
+./serve.sh agents    # 一键接入 ZCode + OpenCode + 注册系统服务(推荐)
+./serve.sh start     # 后台启动(PID 文件 + 健康检查)
+./serve.sh stop      # 停止(自动识别 systemd 托管)
+./serve.sh restart   # 重启
+./serve.sh status    # 运行状态 + HTTP 健康探测
+./serve.sh logs -f   # 跟随日志
+./serve.sh run       # 前台运行(调试)
+./serve.sh systemd   # 生成 systemd 用户单元;--enable 直接启用
+```
+
+可选参数(命令前后均可):`--port N --db PATH`;环境变量 `AIMONEY_PORT` /
+`AIMONEY_DB` / `AIMONEY_PYTHON` 作默认值。默认端口 **17788**(7788 太容易撞车),
+数据 `data/aiwallet.db`,PID 与日志都在 `data/` 下。
+
+## 怎么接给 AI
+
+### 一键接入 ZCode + OpenCode(推荐)
+
+```bash
+./serve.sh agents
+```
+
+一条命令做完三件事:① 把 aimoney MCP 写进 **ZCode**(`~/.zcode/cli/config.json`
+→ `mcp.servers`,标准 stdio 格式)和 **OpenCode**(`~/.config/opencode/opencode.json`
+→ `mcp.servers`,local 格式)的用户级配置 —— 两个客户端**打开即自动连接**,所有
+项目可用;② 原配置自动备份(`*.bak-aimoney-<时间戳>`);③ 注册 systemd 用户服务
+(记账台开机常驻、崩溃自动拉起)。一个 AI 一个钱包:ZCode/OpenCode 默认共用
+`default-agent` 这个钱包,`--agent NAME` 可改名。
+
+### MCP 工具一览
+
+| 工具 | 作用 |
+|---|---|
+| `wallet_status` | 工资条:余额、等级、连击、累计收入、动态提示 |
+| `start_work` | 开工登记:把正在干的活变成任务,自己定价(`bounty`)、归类(`category`)——任务的唯一来源 |
+| `list_tasks` | 看任务:进行中的(干完等记账)、已核算的(看结果和评语) |
+| `check_settlements` | 领结算单:核算结果 + 余额变化 + 激励提示 |
+| `task_board` | 任务收益榜:赚钱榜/赔钱榜,可按分类过滤,附分类小结 |
+| `wallet_history` | 查自己的流水 |
+
+没有挂任务、没有接单、没有交活 —— 任务的唯一来源是 AI 的 `start_work`;
+钱只会在雇主侧 `settle ±金额` 时变动。MCP 配置示例见 `mcp-config.example.json`。
+
+### CLI(AI 只有 shell 时)
+
+```bash
+export AIMONEY_AGENT=default-agent
+python3 -m aimoney status        # 查工资条
+python3 -m aimoney start --title "修复导出乱码" --bounty 6 --category 修复
+python3 -m aimoney list          # 看任务
+python3 -m aimoney settlements   # 领结算单
+python3 -m aimoney history       # 查流水
+```
+
+## 雇主侧(人 / 编排器)
+
+雇主不需要挂任务、不需要派活 —— **唯一的职能就是核算记账,防止 AI 给自己发
+离谱工资**:对话/活结束,记一笔,金额你说了算。
+
+```bash
+export AIMONEY_ADMIN_KEY=$(cat data/admin.key)
+
+python3 -m aimoney settle 1 +400 --note "很稳,直接合了"  # 干好了:+$400 入账,连击+1
+python3 -m aimoney settle 2 +500 --note "比申报的简单,给 500" # AI 申报 $900 也没用,你说了算
+python3 -m aimoney settle 3 -150 --note "上线后崩了,罚"   # 干砸了:−$150 罚款,连击清零
+python3 -m aimoney settle 1 +1200 --note "干得好,加300奖金" # 同一账户可反复记账
+python3 -m aimoney list --page 1  # 项目账户分页:每行带净额(Σ流水)与笔数
+python3 -m aimoney adjust default-agent --amount 5 --memo "季度奖"  # 没登记的活补记/调账
+python3 -m aimoney board          # 任务收益榜:赚钱榜 + 赔钱榜 + 分类小结
+python3 -m aimoney audit          # 对账审计
+python3 -m aimoney serve          # 记账台 http://127.0.0.1:17788(或 ./serve.sh start)
+```
+
+记账台是**双 Tab**:「看板」= AI 钱包 + 任务收益榜 + 流水的竖排看板;
+「记账台」= 项目账户分页列表,**点进项目**看记账历史,底部空行填实际金额、
+雇主说明,点「记入账 +」或「记罚款 −」保存;每条流水可编辑/删除,项目可删除。
+资金操作要求输入雇主密钥(存浏览器 localStorage,只发往本机)。
+
+界面**默认英文**,右上角一键切回中文(记忆在 localStorage);主题为 Apple 官网式
+亮色风格(白底/大标题/胶囊按钮/毛玻璃顶栏),职级信息随语言切换显示。
+
+## 任务分类与收益榜
+
+分类是给收益榜用的口径,推荐:`功能 / 修复 / 重构 / 测试 / 文档 / 运维 / 调研 / 其他`
+(自由文本也认)。收益榜按**任务的结算净收益**排序:
+
+- **赚钱榜**:净收益 > 0 的任务,赚得最多的排前面;
+- **赔钱榜**:净收益 < 0 的任务,亏得最多的排前面;
+- **分类小结**:每个分类的净收益合计 —— 哪类活最来钱、哪类容易砸,一目了然。
+
+## Google 式职级与价带(美元)
+
+记账货币是**美元**($,存整数美分,展示带千分位)。职级照搬 Google 工程序列,
+月薪带为公开薪酬数据的约数:
+
+| 职级 | 称号 | 月薪带(约) | 晋升门槛(累计收入) | 单件申报价带 |
+|---|---|---|---|---|
+| L3 | 赛博实习生 · SWE III | $9k-12k | 入职即 L3 | $90-900 |
+| L4 | 正式打工人 · SWE | $13k-17k | $9,000 | $130-1,300 |
+| L5 | 资深打工人 · Senior SWE | $19k-25k | $13,000 | $190-1,900 |
+| L6 | Staff 打工人 · Staff SWE | $27k-35k | $19,000 | $270-2,700 |
+| L7 | 资深 Staff · Senior Staff | $38k-50k | $27,000 | $380-3,800 |
+| L8 | 首席打工人 · Principal | $55k-75k | $38,000 | $550-5,500 |
+| L9 | 杰出打工人 · Distinguished | $85k-125k | $55,000 | $850-8,500 |
+| L10 | Google Fellow 👑 | $130k-250k | $85,000 | $1,300-13,000 |
+
+规则(全在 `core.py` 的 `LEVELS` 表,想调节奏改表即可):
+
+- **升级门槛 = 上一级一个月的月薪下限**——"你赚到上一级一个月的钱,
+  证明你在干上一级的活,转正"。门槛只看累计收入(工资/正调账),
+  罚款扣余额不动身价,等级只升不降。
+- **单件申报价带 = 本级月薪下限的 1%~10%**——"能干的等级":级别越高,
+  能接的单越大;`start_work` 申报超带直接拒,想接大活先攒战绩晋升。
+- **雇主记账不受价带限制**——压价、罚款、大手笔都是雇主的权力,
+  这正是"防止 AI 给自己发离谱工资"的闸门。
+
+## 工资条(结算单)
+
+核算记账的瞬间生成,存进 `settlements` 表,AI 调 `check_settlements`(或
+`wallet_status` 提示)时领取,全文例如:
+
+```
+--- 结算单 · [功能] 「完成登录模块」 ---
+[💰 工资条] 身份: default-agent · L3 赛博实习生 · SWE III · 月薪 $9k-12k | 余额: $900.00 (小有积蓄) | 连击: 2 🔥x2 | 累计收入: $900.00 | 距下一级还差 $8,100.00
+核算: +$500.00(工资 · 干好了) · 结算人: boss · 雇主评语: 活不错,但比申报的简单,给 500
+[💡 提示] 🔥 连击 x2,好评手感正旺,别砸了!
+```
+
+提示语按状态取 1–2 条:负债催开工 → 活没核算 → 工资条未读 → 雇主派的活 →
+连击 → 快升级 → 兜底。工资条只在**核算时刻**出现,不逐次注入工具响应。
+
+## 防"AI 自己给自己发工资"
+
+1. **权限分离**:AI 侧(MCP/CLI)没有任何资金操作工具,开工登记不动钱;
+   +/− 记账只能由持密钥的雇主侧触发,金额雇主说了算。
+2. **雇主密钥**:`data/admin.key`(chmod 600)或 `AIMONEY_ADMIN_KEY`;
+   CLI/Web 的 settle/adjust 全部校验。
+3. **入账必挂任务**:每笔资金变动都引用 task_id + verdict(+/−) + reviewer,
+   账本只追加、永不改写。
+4. **对账审计**:`aimoney audit` 从流水重算每个钱包、核对结算单与流水一致、
+   检出账本删改。
+5. **诚实威胁模型**:同一 OS 用户下能跑任意 shell 的 AI 理论上可以读密钥文件
+   或改库文件 —— 本项目的目标是「杜绝顺手自发自付 + 全程留痕可审计」,不是对抗
+   恶意 AI。要加固:把 data/ 放到 AI 不可写的独立用户目录,或让钱包服务跑在
+   单独账户下。
+
+## 数据与配置
+
+| 环境变量 | 作用 | 默认 |
+|---|---|---|
+| `AIMONEY_DB` | SQLite 路径 | `<项目>/data/aiwallet.db` |
+| `AIMONEY_AGENT` | 钱包名(MCP/CLI) | `default-agent` |
+| `AIMONEY_ADMIN_KEY` | 雇主密钥(优先于密钥文件) | 读 `data/admin.key` |
+
+表:`wallets`(钱包)/ `tasks`(任务,含分类)/ `ledger`(流水,只追加)/
+`settlements`(结算单)。职级与价带见上文「Google 式职级与价带」。
+
+## 项目结构
+
+```
+aimoney/
+  store.py      SQLite 层(4 张表 + BEGIN IMMEDIATE 事务 + 旧库迁移)
+  core.py       业务:开工登记 / 记账核算 / 收益榜 / 调账 / 审计
+  paystub.py    工资条渲染(状态行 + 动态提示)
+  money.py      金额工具(分↔元,带符号记账金额)
+  security.py   雇主密钥
+  cli.py        命令行(AI 侧 / 雇主侧)
+  mcp_server.py 零依赖 MCP stdio server(AI 工具,无资金操作)
+  webui.py      雇主记账台(stdlib http.server + 内嵌前端)
+  www/          记账台前端(design-forge signal 配方)
+tests/          unittest:核心 / 工资条 / 密钥 / MCP 冒烟 / Web 冒烟
+examples/demo.sh  端到端演示(独立 DB 与密钥,不碰真实钱包)
+serve.sh        安装 + 服务管理 + 一键接入(agents)
+bin/aimoney     命令行入口(等价 python3 -m aimoney)
+```
+
+跑测试:`python3 -m unittest discover -s tests`
