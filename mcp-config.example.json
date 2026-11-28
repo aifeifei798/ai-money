@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "aimoney": {
+      "command": "python3",
+      "args": [
+        "/home/feifei/develop/app/ai-money/aimoney/mcp_server.py"
+      ],
+      "env": {
+        "AIMONEY_AGENT": "coder-1",
+        "AIMONEY_DB": "/home/feifei/develop/app/ai-money/data/aiwallet.db"
+      }
+    }
+  }
+}

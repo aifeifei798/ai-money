@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>aimoney · 记账台</title>
+<link rel="stylesheet" href="/forge-tokens.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div class="brand">aimoney<span class="tag">雇主记账台</span></div>
+    <div class="keybox">
+      <label for="adminKey">雇主密钥</label>
+      <input id="adminKey" type="password" autocomplete="off"
+             placeholder="data/admin.key 的值" aria-describedby="keyHint">
+      <button id="saveKey" class="btn btn-compact" type="button">记住密钥</button>
+      <button id="refresh" class="btn btn-compact" type="button">刷新</button>
+    </div>
+    <p class="key-hint" id="keyHint" role="alert" hidden></p>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="hero" aria-labelledby="heroTitle">
+    <h1 id="heroTitle">记账台</h1>
+    <p class="lede">对话即核算:AI 干的活记在这里,干好了 +工资,干砸了 −罚款,账只增不改。</p>
+    <div id="reviewQueue" aria-busy="true">
+      <div class="skeleton">正在读取待核算任务……</div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="boardTitle">
+    <div class="section-head">
+      <h2 id="boardTitle">任务板</h2>
+      <span class="count" id="taskCount"></span>
+    </div>
+    <div class="filters" role="group" aria-label="按状态筛选">
+      <button class="chip" data-f="all" aria-pressed="true">全部</button>
+      <button class="chip" data-f="claimed" aria-pressed="false">进行中</button>
+      <button class="chip" data-f="done" aria-pressed="false">已核算</button>
+    </div>
+    <div id="taskList" class="rows" aria-live="polite"></div>
+  </section>
+
+  <section class="section two-col">
+    <div aria-labelledby="walletTitle">
+      <h2 id="walletTitle">AI 钱包</h2>
+      <div id="walletGrid" class="wallet-grid"></div>
+    </div>
+    <div aria-labelledby="boardTitle2">
+      <h2 id="boardTitle2">任务收益榜</h2>
+      <p class="count" id="catSummary"></p>
+      <div id="earnList" class="rows board-list" aria-label="赚钱榜"></div>
+      <div id="loseList" class="rows board-list" aria-label="赔钱榜"></div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="ledgerTitle">
+    <div class="section-head">
+      <h2 id="ledgerTitle">流水</h2>
+      <span class="count">最近 30 笔</span>
+    </div>
+    <div id="ledgerList" class="rows ledger" aria-live="polite"></div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p id="auditLine">对账:检测中……</p>
+    <p>密钥只放在雇主侧(本页与 CLI);agent 环境不配 AIMONEY_ADMIN_KEY,agent 侧没有发钱入口。
+       定期运行 <code>aimoney audit</code> 可复核账本。</p>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>

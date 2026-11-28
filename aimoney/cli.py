@@ -1,0 +1,256 @@
+"""命令行入口:agent 侧(无密钥)与雇主侧(需密钥)分开。
+
+    # agent 侧(接给 AI 的那部分)
+    aimoney status / list / claim / submit / settlements / history / leaderboard
+
+    # 雇主侧(资金操作,必须持密钥)
+    aimoney post / review / settle / adjust / audit / serve
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from . import paystub, security
+from .core import AImoney, CATEGORIES, CoreError
+from .money import fmt, parse_money, parse_signed
+from .security import AuthError
+
+STATUS_LABELS = {"open": "待领", "claimed": "进行中", "submitted": "待验收",
+                 "done": "已核算"}
+
+
+def die(msg: str, code: int = 1):
+    print(f"❌ {msg}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def require_key(args) -> None:
+    try:
+        security.verify(args.key or os.environ.get("AIMONEY_ADMIN_KEY"))
+    except AuthError as e:
+        die(str(e), 2)
+
+
+def fmt_task(t: dict, verbose: bool = False) -> str:
+    line = (f"#{t['id']} [{t.get('category', '其他')}]「{t['title']}」 赏金 {fmt(t['bounty'])}"
+            f" / 罚金 {fmt(t['penalty'])} · {STATUS_LABELS[t['status']]}")
+    if t["assignee"]:
+        line += f" · 领活人 {t['assignee']}"
+    if verbose and t["desc"]:
+        line += f"\n    {t['desc']}"
+    if verbose and t["verdict"]:
+        v = paystub.VERDICT_LABELS.get(t["verdict"], t["verdict"])
+        line += f"\n    验收: {v} · 结算人 {t['reviewer']}"
+        if t["verdict_note"]:
+            line += f" · 评语 {t['verdict_note']}"
+    return line
+
+
+# ---------- agent 侧 ----------
+
+def cmd_status(a):
+    m = AImoney(a.db)
+    agent = _agent(a)
+    w = m.wallet(agent)
+    print(paystub.render_status(w))
+    if w["n_unread_settlements"]:
+        print(f"ℹ️ 未读结算单 {w['n_unread_settlements']} 张,运行 aimoney settlements 领取")
+
+
+def cmd_list(a):
+    m = AImoney(a.db)
+    tasks = m.list_tasks(a.status)
+    if not tasks:
+        print("任务板空空如也")
+        return
+    for t in tasks:
+        print(fmt_task(t, verbose=True))
+
+
+def cmd_start(a):
+    """agent 开工登记:干活即任务,不需要雇主挂出。"""
+    m = AImoney(a.db)
+    t = m.start_work(_agent(a), a.title, parse_money(a.bounty),
+                     parse_money(a.penalty or "0"), a.desc or "", a.category)
+    print(f"🛠️ 已开工 {fmt_task(t)}")
+    print("干完就行,雇主会直接记账(+工资 / −罚款);申报的工价只是参考,雇主说了算")
+
+
+def cmd_settlements(a):
+    m = AImoney(a.db)
+    bodies = m.check_settlements(_agent(a))
+    if not bodies:
+        print("暂无新结算单,继续搬砖~")
+        return
+    for b in bodies:
+        print(b)
+        print()
+
+
+def cmd_history(a):
+    m = AImoney(a.db)
+    rows = m.history(_agent(a), a.limit)
+    if not rows:
+        print("账本还没有流水")
+        return
+    kind_labels = {"pay": "工资", "partial": "部分工资", "penalty": "罚款",
+                   "adjust": "调账"}
+    for r in rows:
+        sign = "+" if r["amount"] >= 0 else ""
+        print(f"{r['ts']}  {kind_labels.get(r['kind'], r['kind'])}"
+              f" {sign}{fmt(r['amount'])}"
+              + (f" (任务 #{r['task_id']})" if r["task_id"] else "")
+              + (f" · {r['memo']}" if r["memo"] else ""))
+
+
+def cmd_board(a):
+    """任务收益榜:赚钱榜 + 赔钱榜,按分类可过滤。"""
+    m = AImoney(a.db)
+    b = m.task_board(a.category, a.limit)
+    cats = " · ".join(
+        f"{s['category']} {'+' if s['total'] >= 0 else ''}{fmt(s['total'])}"
+        for s in b["summary"])
+    print(f"📊 分类小结: {cats if cats else '还没有任务'}")
+    for title, key, empty in (("赚钱榜", "earn", "还没有赚到钱的任务,开工吧!"),
+                              ("赔钱榜", "lose", "没有任何亏损记录,保持!")):
+        print(f"\n{title} (top {a.limit})" + (f" · 分类 {a.category}" if a.category else ""))
+        rows = b[key]
+        if not rows:
+            print(f"  {empty}")
+            continue
+        for i, r in enumerate(rows, 1):
+            sign = "+" if r["earned"] >= 0 else ""
+            medal = "💸" if r["earned"] < 0 else {1: "🥇", 2: "🥈", 3: "🥉"}.get(i, f"{i}.")
+            print(f"  {medal} #{r['id']} [{r['category']}]「{r['title']}」"
+                  f" {sign}{fmt(r['earned'])} ({r['settles']} 次结算)")
+
+
+# ---------- 雇主侧 ----------
+
+def cmd_settle(a):
+    require_key(a)
+    m = AImoney(a.db)
+    r = m.settle_task(a.task_id, parse_signed(a.amount), a.note or "",
+                      a.reviewer or "employer")
+    sign = "+" if r["amount"] >= 0 else "−"
+    print(f"🧾 已记账:任务 #{a.task_id}「{m.task(a.task_id)['title']}」"
+          f" {sign}{fmt(abs(r['amount']))}"
+          f" → {r['agent']} 现余额 {fmt(r['balance'])}")
+    print(r["body"])
+
+
+def cmd_adjust(a):
+    require_key(a)
+    m = AImoney(a.db)
+    r = m.adjust(a.agent, parse_money(a.amount), a.memo or "", a.actor or "employer")
+    print(f"🧾 已调账 {a.agent} {fmt(r['amount'])},现余额 {fmt(r['balance'])}")
+
+
+def cmd_audit(a):
+    m = AImoney(a.db)
+    rep = m.audit()
+    if rep["ok"]:
+        print("✅ 对账通过:钱包余额、累计收入、结算单与流水全部一致")
+    else:
+        print(f"🚨 发现 {len(rep['problems'])} 处不平账:")
+        for p in rep["problems"]:
+            print(f"  - {p}")
+        raise SystemExit(1)
+
+
+def cmd_serve(a):
+    from . import webui
+    webui.serve(port=a.port, db=a.db)
+
+
+def _agent(a) -> str:
+    return a.agent or os.environ.get("AIMONEY_AGENT") or "default-agent"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--db", default=os.environ.get("AIMONEY_DB"),
+                        help="数据库文件路径(默认 data/aiwallet.db,可用 AIMONEY_DB)")
+    common.add_argument("--agent", default=None,
+                        help="agent 身份(默认取 AIMONEY_AGENT,再默认 default-agent)")
+    common.add_argument("--key", default=None,
+                        help="雇主密钥(默认取 AIMONEY_ADMIN_KEY)")
+
+    p = argparse.ArgumentParser(
+        prog="aimoney", parents=[common],
+        description="AI Agent 钱包与计件工资系统:干好发钱,干砸罚款。")
+    p.add_argument("--version", action="version", version="aimoney 0.1.0")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    # agent 侧
+    c = sub.add_parser("status", parents=[common], help="查工资条:余额/等级/连击")
+    c.set_defaults(fn=cmd_status)
+    c = sub.add_parser("start", parents=[common],
+                       help="开工登记:把正在干的活变成任务并定价(干活即任务)")
+    c.add_argument("--title", required=True, help="要干的活,一句话说清")
+    c.add_argument("--bounty", required=True,
+                   help="自己申报的工价(美元),须在职级价带内,如 300 或 1,200")
+    c.add_argument("--penalty", default="0", help="自己申报的罚金(默认 0)")
+    c.add_argument("--category", default=None,
+                   help=f"任务分类,推荐: {'/'.join(CATEGORIES)}")
+    c.add_argument("--desc", default="", help="任务说明(可选)")
+    c.set_defaults(fn=cmd_start)
+    c = sub.add_parser("list", parents=[common], help="看任务:进行中的 + 已核算的")
+    c.add_argument("--status", default=None,
+                   choices=["claimed", "submitted", "done"])
+    c.set_defaults(fn=cmd_list)
+    c = sub.add_parser("settlements", parents=[common], help="领取未读结算单(工资条)")
+    c.set_defaults(fn=cmd_settlements)
+    c = sub.add_parser("history", parents=[common], help="查自己的流水")
+    c.add_argument("--limit", type=int, default=20)
+    c.set_defaults(fn=cmd_history)
+
+    # 两侧共用
+    c = sub.add_parser("board", parents=[common], aliases=["leaderboard"],
+                       help="任务收益榜:赚钱榜 + 赔钱榜,可按分类过滤")
+    c.add_argument("--category", default=None,
+                   help=f"只看某分类,推荐: {'/'.join(CATEGORIES)}")
+    c.add_argument("--limit", type=int, default=5)
+    c.set_defaults(fn=cmd_board)
+
+    # 雇主侧(资金操作)
+    c = sub.add_parser("settle", parents=[common],
+                       help="核算记账(雇主):干好了 +,干砸了 −,对话/活结束就记一笔")
+    c.add_argument("task_id", type=int)
+    c.add_argument("amount", help="带符号金额,如 +8(工资) 或 -2(罚款)")
+    c.add_argument("--note", default="", help="雇主评语")
+    c.add_argument("--reviewer", default="employer")
+    c.set_defaults(fn=cmd_settle)
+    c = sub.add_parser("adjust", parents=[common], help="手工调账:奖金/修正(雇主)")
+    c.add_argument("agent")
+    c.add_argument("--amount", required=True, help="正负皆可,如 5 或 -3")
+    c.add_argument("--memo", default="")
+    c.add_argument("--actor", default="employer")
+    c.set_defaults(fn=cmd_adjust)
+    c = sub.add_parser("audit", parents=[common], help="对账审计")
+    c.set_defaults(fn=cmd_audit)
+
+    c = sub.add_parser("serve", parents=[common], help="启动雇主 dashboard")
+    c.add_argument("--port", type=int, default=7788)
+    c.set_defaults(fn=cmd_serve)
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        args.fn(args)
+    except CoreError as e:
+        die(str(e))
+    except AuthError as e:
+        die(str(e), 2)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

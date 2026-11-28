@@ -1,0 +1,50 @@
+# AGENTS.md — ai-money 项目指南
+
+## 项目定位
+
+给 AI Agent 的钱包 + 计件工资系统:AI 开工登记任务、干活,雇主按"对话即核算"记账
+(+工资 / −罚款,美元)。**零第三方依赖**(Python 3.10+ 标准库),单文件 SQLite。
+概念模型与完整文档见 `README.md`,改敏感区(职级/货币/防作弊)前先读它。
+
+## 当前模型(改过三轮,勿回退)
+
+- **干活即任务**:任务唯一来源是 AI 的 `start_work`(自己定价/分类);没有雇主挂任务、接单、交活、验收、打回——这些概念已删除,别加回来
+- **对话即核算**:雇主唯一资金动作 `settle_task(task_id, ±金额分)`,+ 连击+1、− 连击清零,任务记完即完结
+- **Google 职级**:L3-L10 职级表在 `core.py` 的 `LEVELS`(门槛/月薪带/单件价带都在这张表);`start_work` 申报价必须在该级价带内(月薪下限 1%~10%),超带拒绝;雇主记账不受价带限制
+- **美元记账**:金额一律整数美分,展示走 `money.py` 的 `fmt`(带 $ 与千分位),解析用 `parse_money`/`parse_signed`(记账必须显式带符号)
+
+## 架构与边界
+
+```
+store.py(SQLite 4 表 + BEGIN IMMEDIATE 事务 + 旧库迁移)
+  → core.py(业务:开工/记账/收益榜/调账/审计)
+      → cli.py          命令行(AI 侧 / 雇主侧)
+      → mcp_server.py   零依赖 stdio MCP server(AI 工具)
+      → webui.py + www/ 雇主记账台(stdlib http.server)
+paystub.py   结算单(工资条)文本渲染,只在核算时刻生成存库
+security.py  雇主密钥(AIMONEY_ADMIN_KEY 或 data/admin.key)
+errors.py / money.py  公共基础(避免循环导入,别把 CoreError 挪回 core)
+```
+
+- **防自发自付是硬边界**:AI 侧(cli/MCP)不允许出现任何资金操作;`settle/post/adjust/claim` 不许进 MCP 工具列表;每笔资金变动必挂 task_id + verdict(+/−) + reviewer;`ledger` 只追加、永不 UPDATE/DELETE;`aimoney audit` 必须保持能查出篡改
+- 循环导入曾踩过坑:`fmt`/`parse_money` 放 `money.py`,`CoreError` 放 `errors.py`,谁都不准反向 import
+- `mcp_server.py` 顶部有"直接以脚本运行"的 bootstrap(sys.path 兜底),测试用 `cwd=/` 验证过,别删
+
+## 常用命令
+
+```bash
+python3 -m unittest discover -s tests   # 45 个测试,改动后必须全绿
+bash examples/demo.sh                   # 端到端演示(独立 data/demo.db + 密钥 demo-key,不碰真实钱包)
+./serve.sh start|stop|restart|status|logs   # 服务管理,默认端口 17788
+./serve.sh agents                       # 把 MCP 注册进 ZCode/OpenCode + systemd 服务
+node scripts/forge.mjs <www目录>        # 改 www/ 前端后跑 design-forge 检查器(需 fail 0)
+```
+
+## 已知坑
+
+- **端口 7788 与本机 bili-context 冲突**,固定用 17788;临时调试实例用 18888 等高位端口
+- 起 `serve` 时不带 `AIMONEY_ADMIN_KEY` 会回退读 `data/admin.key`(随机);用 demo-key 访问会 401——这不是 bug,是防作弊机制
+- `data/serve.pid` 是"PID 端口"格式;`./serve.sh` 检测到 systemd 托管(`aimoney.service`,用户级)会自动转交 systemctl,别绕过它双开实例
+- 前端 `www/app.js` 用 DOM `textContent` 构建(防 XSS),所有颜色走 `www/forge-tokens.css` + `app.css :root` token,禁止字面色值/新字体;UI 改动过 design-forge Floor 红线
+- 结算单文本(`paystub.render_settlement`)生成后存库原样发放,渲染函数签名改动会影响历史记录展示
+- `AIMONEY_DB` 环境变量覆盖库路径;测试全用临时目录,不要往 `data/aiwallet.db`(真实钱包)写测试数据
