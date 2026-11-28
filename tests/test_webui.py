@@ -72,8 +72,8 @@ class WebuiTest(unittest.TestCase):
     def test_index_page(self):
         status, body = self.get("/")
         self.assertEqual(status, 200)
-        self.assertIn("记账台".encode(), body)
-        self.assertIn(b'lang="zh-CN"', body)
+        self.assertIn("AI wallet".encode(), body)   # 默认英文版,可切中文
+        self.assertIn(b'lang="en"', body)
 
     def test_state_api_readonly(self):
         status, body = self.get("/api/state")

@@ -30,7 +30,7 @@ def state_payload(m: AImoney) -> dict:
         wallets.append({
             "agent": w["agent"], "balance": w["balance"],
             "total_earned": w["total_earned"], "streak": w["streak"],
-            "level": w["level"]["title"],
+            "level": w["level"]["title"], "level_index": w["level"]["index"],
         })
     # 流水区取全部 agent 最近 30 笔
     rows = m.store.q("SELECT * FROM ledger ORDER BY id DESC LIMIT 30")

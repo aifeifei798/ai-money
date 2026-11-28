@@ -12,6 +12,16 @@
 
 * { box-sizing: border-box; }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 html {
   scrollbar-color: var(--muted) transparent;
   caret-color: var(--accent);
@@ -24,6 +34,7 @@ body {
   font-family: var(--font-body);
   font-size: var(--text-sm);
   line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
 }
 
 ::selection { background: var(--accent); color: var(--paper); }
@@ -52,22 +63,25 @@ a {
   padding: var(--space-4) 0;
   position: sticky;
   top: 0;
-  background: var(--paper);
+  background: var(--topbar-bg);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
   z-index: 5;
 }
 
 .topbar-inner {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-6);
   flex-wrap: wrap;
+  row-gap: var(--space-2);
 }
 
 .brand {
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: 600;
   font-size: var(--text-lg);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
 }
 
 .brand .tag {
@@ -80,8 +94,8 @@ a {
 
 .tabs {
   display: flex;
-  gap: var(--space-2);
-  margin-left: var(--space-6);
+  gap: var(--space-4);
+  margin-left: var(--space-8);
 }
 
 .tab {
@@ -108,15 +122,16 @@ a {
 .keybox {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-4);
   margin-left: auto;
+  flex-wrap: wrap;
 }
 
 .keybox label { font-size: var(--text-xs); color: var(--muted); }
 
 .keybox input {
   width: 21ch;
-  background: transparent;
+  background: var(--paper);
   border: 1px solid var(--border);
   color: var(--ink);
   font-family: var(--font-mono);
@@ -143,15 +158,17 @@ a {
 h1 {
   font-family: var(--font-display);
   font-size: var(--text-2xl);
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.022em;
   margin: 0 0 var(--space-2);
 }
 
 h2 {
   font-family: var(--font-display);
   font-size: var(--text-xl);
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   margin: 0 0 var(--space-4);
 }
 
@@ -164,6 +181,7 @@ h2 {
 
 .lede {
   color: var(--muted);
+  font-size: var(--text-lg);
   margin: 0 0 var(--space-6);
   max-width: var(--measure);
 }
@@ -178,41 +196,40 @@ h2 {
 
 .btn {
   min-height: 44px;
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: transparent;
+  padding: var(--space-2) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--paper-alt);
   color: var(--ink);
   font-family: var(--font-body);
   font-size: var(--text-sm);
   cursor: pointer;
   transition: background-color var(--duration-forge) var(--ease-forge),
-              border-color var(--duration-forge) var(--ease-forge),
               transform var(--duration-forge) var(--ease-forge);
 }
 
-.btn:hover { border-color: var(--muted); transform: translateY(-1px); }
+.btn:hover { background: var(--border); transform: translateY(-1px); }
 .btn:active { transform: translateY(0); }
-.btn[disabled] { opacity: 0.5; cursor: not-allowed; transform: none; }
+.btn[disabled] { opacity: 0.4; cursor: not-allowed; transform: none; }
 .btn[aria-busy="true"] { cursor: progress; }
 
 .btn-primary {
   background: var(--accent);
-  border-color: var(--accent);
-  color: var(--paper);
-  font-weight: 700;
+  color: #ffffff;
+  font-weight: 600;
 }
 
-.btn-primary:hover { border-color: var(--accent); }
+.btn-primary:hover { background: var(--accent); filter: brightness(1.06); }
 
 .btn-danger {
-  border-color: var(--danger);
-  color: var(--danger);
+  background: var(--danger);
+  color: #ffffff;
+  font-weight: 600;
 }
 
-.btn-danger:hover { background: var(--danger); color: var(--paper); }
+.btn-danger:hover { background: var(--danger); filter: brightness(1.06); }
 
-.btn-compact { min-height: 36px; padding: var(--space-1) var(--space-3); }
+.btn-compact { min-height: 36px; padding: var(--space-1) var(--space-4); }
 
 .chip {
   min-height: 36px;
@@ -232,7 +249,7 @@ h2 {
 }
 
 select, textarea, .field input {
-  background: transparent;
+  background: var(--paper);
   border: 1px solid var(--border);
   color: var(--ink);
   font-family: var(--font-body);
@@ -255,9 +272,11 @@ select[aria-invalid="true"], textarea[aria-invalid="true"],
 .review-list { display: grid; gap: var(--space-4); }
 
 .review-card {
+  background: var(--paper);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: var(--space-4) var(--space-6);
+  box-shadow: var(--shadow-soft);
+  padding: var(--space-6);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-4) var(--space-8);
@@ -300,7 +319,8 @@ select[aria-invalid="true"], textarea[aria-invalid="true"],
 
 .money-big {
   font-size: var(--text-2xl);
-  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: -0.02em;
   line-height: 1.1;
 }
 
@@ -383,9 +403,10 @@ select[aria-invalid="true"], textarea[aria-invalid="true"],
 .wallet-grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 
 .wallet-card {
-  border: 1px solid var(--border);
+  background: var(--paper-alt);
+  border: 0;
   border-radius: var(--radius-lg);
-  padding: var(--space-4);
+  padding: var(--space-6);
 }
 
 .wallet-card .agent {
@@ -394,7 +415,7 @@ select[aria-invalid="true"], textarea[aria-invalid="true"],
   overflow-wrap: anywhere;
 }
 
-.wallet-card .bal { font-size: var(--text-xl); margin-top: var(--space-2); }
+.wallet-card .bal { font-size: 48px; font-weight: 600; margin-top: var(--space-2); letter-spacing: -0.02em; }
 .wallet-card .sub { color: var(--muted); font-size: var(--text-xs); margin-top: var(--space-1); }
 
 /* ---------- 任务收益榜 ---------- */
@@ -491,7 +512,8 @@ select[aria-invalid="true"], textarea[aria-invalid="true"],
 /* ---------- 空态 / 加载 / 错误 ---------- */
 
 .empty {
-  border: 1px dashed var(--border);
+  background: var(--paper-alt);
+  border: 0;
   border-radius: var(--radius-lg);
   padding: var(--space-6);
   color: var(--muted);
@@ -512,7 +534,8 @@ select[aria-invalid="true"], textarea[aria-invalid="true"],
 }
 
 .skeleton {
-  border: 1px solid var(--border);
+  background: var(--paper-alt);
+  border: 0;
   border-radius: var(--radius-lg);
   padding: var(--space-6);
   color: var(--muted);

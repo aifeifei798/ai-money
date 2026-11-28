@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>aimoney · 记账台</title>
+<title data-i18n="appTitle">aimoney · Accounts</title>
 <link rel="stylesheet" href="/forge-tokens.css">
 <link rel="stylesheet" href="/app.css">
 </head>
@@ -11,17 +11,20 @@
 
 <header class="topbar">
   <div class="wrap topbar-inner">
-    <div class="brand">aimoney<span class="tag">AI 打工钱包</span></div>
-    <nav class="tabs" role="tablist" aria-label="页面切换">
-      <button id="tabBtnBoard" class="tab" role="tab" aria-selected="true">看板</button>
-      <button id="tabBtnDesk" class="tab" role="tab" aria-selected="false">记账台</button>
+    <div class="brand">aimoney<span class="tag" data-i18n="brandTag">AI work wallet</span></div>
+    <nav class="tabs" role="tablist" aria-label="Tabs">
+      <button id="tabBtnBoard" class="tab" role="tab" aria-selected="true" data-i18n="tabBoard">Board</button>
+      <button id="tabBtnDesk" class="tab" role="tab" aria-selected="false" data-i18n="tabDesk">Desk</button>
     </nav>
     <div class="keybox">
-      <label for="adminKey">雇主密钥</label>
+      <label for="langBtn" class="sr-only" data-i18n="langLabel">Language</label>
+      <button id="themeBtn" class="btn btn-compact" type="button" aria-label="Toggle theme">Dark</button>
+      <button id="langBtn" class="btn btn-compact" type="button">中文</button>
+      <label for="adminKey" data-i18n="keyLabel">Employer key</label>
       <input id="adminKey" type="password" autocomplete="off"
-             placeholder="data/admin.key 的值" aria-describedby="keyHint">
-      <button id="saveKey" class="btn btn-compact" type="button">记住密钥</button>
-      <button id="refresh" class="btn btn-compact" type="button">刷新</button>
+             placeholder="value of data/admin.key" aria-describedby="keyHint" data-i18n-ph="keyPh">
+      <button id="saveKey" class="btn btn-compact" type="button" data-i18n="saveKey">Save key</button>
+      <button id="refresh" class="btn btn-compact" type="button" data-i18n="refresh">Refresh</button>
     </div>
     <p class="key-hint" id="keyHint" role="alert" hidden></p>
   </div>
@@ -29,76 +32,76 @@
 
 <main class="wrap">
 
-  <!-- ============ Tab 1:看板 ============ -->
+  <!-- ============ Tab 1:Board ============ -->
   <div id="tabBoard">
     <section class="hero" aria-labelledby="walletTitle">
-      <h1 id="walletTitle">AI 钱包</h1>
-      <p class="lede">赛博打工人的钱袋:干好了 +,干砸了 −,余额可以为负。</p>
+      <h1 id="walletTitle" data-i18n="walletTitle">AI wallet</h1>
+      <p class="lede" data-i18n="walletLede">The cyber worker's purse: do well and it's +, mess up and it's −. The balance can go negative.</p>
       <div id="walletGrid" class="wallet-grid"></div>
     </section>
 
     <section class="section" aria-labelledby="rankTitle">
-      <h2 id="rankTitle">任务收益榜</h2>
+      <h2 id="rankTitle" data-i18n="rankTitle">Earnings board</h2>
       <p class="count" id="catSummary"></p>
-      <div id="earnList" class="rows board-list" aria-label="赚钱榜"></div>
-      <div id="loseList" class="rows board-list" aria-label="赔钱榜"></div>
+      <div id="earnList" class="rows board-list" aria-label="Top earners"></div>
+      <div id="loseList" class="rows board-list" aria-label="Money losers"></div>
     </section>
 
     <section class="section" aria-labelledby="ledgerTitle">
       <div class="section-head">
-        <h2 id="ledgerTitle">流水</h2>
-        <span class="count">最近 30 笔</span>
+        <h2 id="ledgerTitle" data-i18n="ledgerTitle">Ledger</h2>
+        <span class="count" data-i18n="ledgerCount">last 30 entries</span>
       </div>
       <div id="ledgerList" class="rows ledger" aria-live="polite"></div>
     </section>
   </div>
 
-  <!-- ============ Tab 2:记账台 ============ -->
+  <!-- ============ Tab 2:Desk ============ -->
   <div id="tabDesk" hidden>
     <section class="hero" aria-labelledby="deskTitle">
-      <h1 id="deskTitle">记账台</h1>
-      <p class="lede">每个项目 = 一个账户:开工登记报价,账一笔笔往上记,净额 = Σ流水;点项目进详情记账。</p>
+      <h1 id="deskTitle" data-i18n="deskTitle">Accounts desk</h1>
+      <p class="lede" data-i18n="deskLede">Every project is an account: registered with a quoted price at start, entries stack on top, net = Σ entries. Click a project to record.</p>
 
       <div id="deskList">
         <div class="section-head">
-          <h2>项目账户</h2>
+          <h2 data-i18n="projectList">Projects</h2>
           <span class="count" id="taskCount"></span>
         </div>
         <div id="taskList" class="rows" aria-live="polite"></div>
         <div class="pager">
-          <button id="prevPage" class="btn btn-compact" type="button">上一页</button>
+          <button id="prevPage" class="btn btn-compact" type="button" data-i18n="prevPage">Prev</button>
           <span class="count" id="pageInfo"></span>
-          <button id="nextPage" class="btn btn-compact" type="button">下一页</button>
+          <button id="nextPage" class="btn btn-compact" type="button" data-i18n="nextPage">Next</button>
         </div>
       </div>
 
       <div id="projectDetail" hidden>
-        <button id="backToList" class="btn btn-compact" type="button">← 返回项目列表</button>
+        <button id="backToList" class="btn btn-compact" type="button" data-i18n="backToList">← Back to projects</button>
         <div id="detailHead"></div>
-        <h2>记账历史</h2>
+        <h2 data-i18n="entryHistory">Entry history</h2>
         <div id="entryRows" class="rows ledger" aria-live="polite"></div>
-        <h2>新增一笔</h2>
+        <h2 data-i18n="newEntry">New entry</h2>
         <form id="entryForm" novalidate>
           <div class="form-grid">
             <div class="field">
-              <label for="e-amount">实际金额($,不带符号)</label>
-              <input id="e-amount" type="text" inputmode="decimal" placeholder="例如:1200 或 300.50">
+              <label for="e-amount" data-i18n="entryAmount">Amount ($, unsigned)</label>
+              <input id="e-amount" type="text" inputmode="decimal" placeholder="e.g. 1200 or 300.50" data-i18n-ph="entryAmountPh">
               <p class="err" id="e-amountErr" hidden></p>
             </div>
             <div class="field wide">
-              <label for="e-note">雇主说明</label>
-              <input id="e-note" type="text" placeholder="例如:干得好,加 300 奖金 / 上线后崩了,罚">
+              <label for="e-note" data-i18n="entryNote">Employer note</label>
+              <input id="e-note" type="text" placeholder="e.g. Great work, +$300 bonus / crashed in prod, fined" data-i18n-ph="entryNotePh">
             </div>
           </div>
           <div class="form-foot">
-            <button type="button" class="btn btn-primary" id="btnCredit">记入账 +</button>
-            <button type="button" class="btn btn-danger" id="btnFine">记罚款 −</button>
+            <button type="button" class="btn btn-primary" id="btnCredit" data-i18n="btnCredit">Record +</button>
+            <button type="button" class="btn btn-danger" id="btnFine" data-i18n="btnFine">Fine −</button>
             <span class="count" id="entryMsg" role="status"></span>
           </div>
         </form>
         <div class="danger-zone">
-          <button id="delProject" class="btn btn-danger" type="button">删除此项目</button>
-          <span class="count">连流水带工资条一起清,余额同步扣回</span>
+          <button id="delProject" class="btn btn-danger" type="button" data-i18n="delProject">Delete project</button>
+          <span class="count" data-i18n="delHint">clears entries and pay stubs together, balance is rolled back</span>
         </div>
       </div>
     </section>
@@ -108,9 +111,8 @@
 
 <footer>
   <div class="wrap">
-    <p id="auditLine">对账:检测中……</p>
-    <p>密钥只放在雇主侧(本页与 CLI);AI 环境不配 AIMONEY_ADMIN_KEY,AI 侧没有发钱入口,
-       但可以随时用 project_detail 查自己的账。定期运行 <code>aimoney audit</code> 可复核账本。</p>
+    <p id="auditLine"></p>
+    <p data-i18n="footerNote">The key lives on the employer side only (this page and the CLI); AI environments never get AIMONEY_ADMIN_KEY, so the AI side has no way to mint money — but it can always inspect its own accounts via project_detail. Run <code>aimoney audit</code> regularly to verify the books.</p>
   </div>
 </footer>
 
