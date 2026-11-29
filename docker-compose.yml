@@ -23,6 +23,8 @@ services:
 
   mcp:
     image: ghcr.io/aifeifei798/ai-money:latest
+    build:
+      context: .
     command: ["python3", "-m", "aimoney", "mcp-serve", "--host", "0.0.0.0", "--port", "17790"]
     ports:
       - "17790:17790"
