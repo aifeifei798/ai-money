@@ -16,17 +16,42 @@
       <button id="tabBtnBoard" class="tab" role="tab" aria-selected="true" data-i18n="tabBoard">Board</button>
       <button id="tabBtnDesk" class="tab" role="tab" aria-selected="false" data-i18n="tabDesk">Desk</button>
     </nav>
-    <div class="keybox">
-      <label for="langBtn" class="sr-only" data-i18n="langLabel">Language</label>
-      <button id="themeBtn" class="btn btn-compact" type="button" aria-label="Toggle theme">Dark</button>
-      <button id="langBtn" class="btn btn-compact" type="button">中文</button>
-      <label for="adminKey" data-i18n="keyLabel">Employer key</label>
-      <input id="adminKey" type="password" autocomplete="off"
-             placeholder="value of data/admin.key" aria-describedby="keyHint" data-i18n-ph="keyPh">
-      <button id="saveKey" class="btn btn-compact" type="button" data-i18n="saveKey">Save key</button>
-      <button id="refresh" class="btn btn-compact" type="button" data-i18n="refresh">Refresh</button>
+    <div class="filterbox">
+      <label for="accountFilter" data-i18n="filterLabel">Account</label>
+      <select id="accountFilter" data-i18n-aria="filterAria" aria-label="Filter by account">
+        <option value="">All accounts</option>
+      </select>
     </div>
-    <p class="key-hint" id="keyHint" role="alert" hidden></p>
+    <div class="tbar-actions">
+      <button id="themeBtn" class="icon-btn" type="button" aria-label="Switch to dark theme">
+        <svg class="ico ico-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+             fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <circle cx="12" cy="12" r="4.2" />
+          <path d="M12 2.6v2.6M12 18.8v2.6M2.6 12h2.6M18.8 12h2.6M5.1 5.1l1.8 1.8M17.1 17.1l1.8 1.8M18.9 5.1l-1.8 1.8M5.1 18.9l1.8-1.8" />
+        </svg>
+        <svg class="ico ico-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+             fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1z" />
+        </svg>
+      </button>
+      <button id="langBtn" class="icon-btn" type="button" aria-label="Switch language to Chinese">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+             fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <circle cx="12" cy="12" r="8.4" />
+          <path d="M3.6 12h16.8M12 3.6c2.5 2.7 3.8 5.4 3.8 8.4s-1.3 5.7-3.8 8.4c-2.5-2.7-3.8-5.4-3.8-8.4S9.5 6.3 12 3.6z" />
+        </svg>
+      </button>
+      <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings"
+              aria-haspopup="dialog" aria-expanded="false" data-key-state="missing">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+             fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M3.4 7h8.6M17.4 7h3.2M3.4 12h3.6M11.2 12h5.4M3.4 17h6.4M15.2 17h5.4" />
+          <circle cx="15" cy="7" r="2.2" />
+          <circle cx="9" cy="12" r="2.2" />
+          <circle cx="13" cy="17" r="2.2" />
+        </svg>
+      </button>
+    </div>
   </div>
 </header>
 
@@ -50,7 +75,7 @@
     <section class="section" aria-labelledby="ledgerTitle">
       <div class="section-head">
         <h2 id="ledgerTitle" data-i18n="ledgerTitle">Ledger</h2>
-        <span class="count" data-i18n="ledgerCount">last 30 entries</span>
+        <span class="count" id="ledgerCount" data-i18n="ledgerCount">last 30 entries</span>
       </div>
       <div id="ledgerList" class="rows ledger" aria-live="polite"></div>
     </section>
@@ -61,13 +86,23 @@
     <section class="hero" aria-labelledby="deskTitle">
       <h1 id="deskTitle" data-i18n="deskTitle">Accounts desk</h1>
       <p class="lede" data-i18n="deskLede">Every project is an account: registered with a quoted price at start, entries stack on top, net = Σ entries. Click a project to record.</p>
+    </section>
 
+    <section class="section" id="accountsSection" aria-labelledby="accountsTitle">
+      <div class="section-head">
+        <h2 id="accountsTitle" data-i18n="accountsTitle">Accounts</h2>
+        <span class="count" id="accountsCount"></span>
+      </div>
+      <div id="accountGrid" class="wallet-grid"></div>
+    </section>
+
+    <section class="section" aria-labelledby="projectListTitle">
       <div id="deskList">
         <div class="section-head">
-          <h2 data-i18n="projectList">Projects</h2>
+          <h2 id="projectListTitle" data-i18n="projectList">Projects</h2>
           <span class="count" id="taskCount"></span>
         </div>
-        <div id="taskList" class="rows" aria-live="polite"></div>
+        <div id="taskList" class="rows project-list" aria-live="polite"></div>
         <div class="pager">
           <button id="prevPage" class="btn btn-compact" type="button" data-i18n="prevPage">Prev</button>
           <span class="count" id="pageInfo"></span>
@@ -115,6 +150,46 @@
     <p data-i18n="footerNote">The key lives on the employer side only (this page and the CLI); AI environments never get AIMONEY_ADMIN_KEY, so the AI side has no way to mint money — but it can always inspect its own accounts via project_detail. Run <code>aimoney audit</code> regularly to verify the books.</p>
   </div>
 </footer>
+
+<dialog id="settingsDialog" class="settings" aria-labelledby="settingsTitle">
+  <div class="dlg-head">
+    <h2 id="settingsTitle" data-i18n="settingsTitle">Settings</h2>
+    <button id="settingsClose" class="icon-btn" type="button" data-i18n-aria="closeSettings"
+            aria-label="Close settings">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+           fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+        <path d="M6.4 6.4l11.2 11.2M17.6 6.4L6.4 17.6" />
+      </svg>
+    </button>
+  </div>
+
+  <div class="dlg-body">
+    <div class="field">
+      <label for="adminKey" data-i18n="keyLabel">Employer key</label>
+      <input id="adminKey" type="password" autocomplete="off"
+             placeholder="value of data/admin.key" aria-describedby="keyHint" data-i18n-ph="keyPh">
+      <p class="err" id="keyHint" role="alert" hidden></p>
+    </div>
+
+    <div class="check">
+      <input id="rememberKey" type="checkbox">
+      <label for="rememberKey" data-i18n="rememberKey">Remember this key in this browser</label>
+    </div>
+    <p class="hint" data-i18n="rememberHint">Checked: saved in this browser and reused next time. Unchecked: kept only for this session, wiped when you close the page.</p>
+
+    <div class="dlg-actions">
+      <button id="saveKey" class="btn btn-primary" type="button" data-i18n="saveKey">Save key</button>
+      <button id="forgetKey" class="btn btn-ghost" type="button" data-i18n="forgetKey">Forget saved key</button>
+    </div>
+
+    <hr>
+    <h3 class="dlg-sub" data-i18n="appearanceTitle">Appearance</h3>
+    <div class="seg" role="radiogroup" aria-label="Theme">
+      <button id="themeDark" class="seg-item" type="button" role="radio" aria-checked="true" data-i18n="themeDarkBtn">Dark</button>
+      <button id="themeLight" class="seg-item" type="button" role="radio" aria-checked="false" data-i18n="themeLightBtn">Light</button>
+    </div>
+  </div>
+</dialog>
 
 <div class="toast" id="toast" role="status"></div>
 <script src="/app.js"></script>

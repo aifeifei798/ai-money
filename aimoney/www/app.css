@@ -2,12 +2,24 @@
    颜色只出现在 token 块;页面其余一律 var(--x)。 */
 
 :root {
+  /* 告诉浏览器这套页面是亮色:原生控件(select 弹层、checkbox 方框、
+     滚动条、autofill)才跟着主题走,否则暗色下还是一水儿的白框 */
+  color-scheme: light;
   /* 状态色(补缺):与 accent(195°) 色相距离 ≥60° */
   --ok: oklch(78% 0.13 135);
   --warn: oklch(80% 0.13 85);
   --danger: oklch(75% 0.14 25);
   /* 交付说明块的浅色底,由墨色派生 */
   --layer-subtle: oklch(from var(--ink) l c h / 4%);
+  /* 弹窗遮罩:两档主题都用墨黑,暗色压得更狠 */
+  --scrim: rgba(0, 0, 0, 0.45);
+  /* 卡片 hover 面:亮色压暗一档、暗色提亮一档,方向随 ink 自动走 */
+  --surface-hover: color-mix(in oklch, var(--paper-alt), var(--ink) 6%);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --scrim: rgba(0, 0, 0, 0.68);
 }
 
 * { box-sizing: border-box; }
@@ -69,15 +81,18 @@ a {
   z-index: 5;
 }
 
+/* 顶栏用 grid 定死四个槽位(身份 / 标签页 / 过滤 / 图标动作),一行搞定。
+   不用 flex-wrap + margin-left:auto,否则小屏上动作组会被甩到右半边,出现「错行」。 */
 .topbar-inner {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, auto) auto;
+  grid-template-areas: "brand tabs filter actions";
   align-items: center;
-  gap: var(--space-6);
-  flex-wrap: wrap;
-  row-gap: var(--space-2);
+  column-gap: var(--space-4);
 }
 
 .brand {
+  grid-area: brand;
   font-family: var(--font-display);
   font-weight: 600;
   font-size: var(--text-lg);
@@ -93,9 +108,10 @@ a {
 }
 
 .tabs {
+  grid-area: tabs;
   display: flex;
   gap: var(--space-4);
-  margin-left: var(--space-8);
+  margin-left: var(--space-2);
 }
 
 .tab {
@@ -117,37 +133,6 @@ a {
   color: var(--accent);
   border-bottom-color: var(--accent);
   font-weight: 700;
-}
-
-.keybox {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin-left: auto;
-  flex-wrap: wrap;
-}
-
-.keybox label { font-size: var(--text-xs); color: var(--muted); }
-
-.keybox input {
-  width: 21ch;
-  background: var(--paper);
-  border: 1px solid var(--border);
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  min-height: 44px;
-}
-
-.keybox input[aria-invalid="true"] { border-color: var(--danger); }
-
-.key-hint {
-  width: 100%;
-  color: var(--danger);
-  font-size: var(--text-xs);
-  margin: var(--space-1) 0 0;
 }
 
 /* ---------- 区块骨架 ---------- */
@@ -230,6 +215,60 @@ h2 {
 .btn-danger:hover { background: var(--danger); filter: brightness(1.06); }
 
 .btn-compact { min-height: 36px; padding: var(--space-1) var(--space-4); }
+
+/* 顶栏右侧的图标动作组:太阳/月亮各自只在对应主题下出现 */
+.tbar-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.icon-btn {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color var(--duration-forge) var(--ease-forge),
+              color var(--duration-forge) var(--ease-forge),
+              border-color var(--duration-forge) var(--ease-forge);
+}
+
+.icon-btn:hover { background: var(--paper-alt); color: var(--ink); }
+.icon-btn svg { width: 20px; height: 20px; display: block; }
+
+/* 亮色下看月亮(点它是去暗色),暗色下看太阳(点它是去亮色) */
+.icon-btn .ico-sun { display: none; }
+.icon-btn .ico-moon { display: block; }
+
+[data-theme="dark"] .icon-btn .ico-moon { display: none; }
+[data-theme="dark"] .icon-btn .ico-sun { display: block; }
+
+/* 设置按钮上的小点只是辅助提示(颜色不单独承担信息,状态同时写进 aria-label) */
+#settingsBtn { position: relative; }
+#settingsBtn::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  opacity: 0;
+  transition: opacity var(--duration-forge) var(--ease-forge);
+}
+#settingsBtn[data-key-state="ok"]::after { background: var(--ok); opacity: 1; }
+#settingsBtn[data-key-state="session"]::after { background: var(--warn); opacity: 1; }
+#settingsBtn[data-key-state="missing"]::after { opacity: 1; }
 
 .chip {
   min-height: 36px;
@@ -418,6 +457,84 @@ select[aria-invalid="true"], textarea[aria-invalid="true"],
 .wallet-card .bal { font-size: 48px; font-weight: 600; margin-top: var(--space-2); letter-spacing: -0.02em; }
 .wallet-card .sub { color: var(--muted); font-size: var(--text-xs); margin-top: var(--space-1); }
 
+/* ---------- 顶栏账户筛选 ---------- */
+
+.filterbox {
+  grid-area: filter;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-self: end;
+}
+
+.filterbox label { font-size: var(--text-xs); color: var(--muted); }
+
+.filterbox select {
+  min-width: 16ch;
+  max-width: 28ch;
+  width: auto;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+
+/* ---------- 账户卡:点一下过滤全站,再点取消 ---------- */
+
+.account-card {
+  width: 100%;
+  /* 不写 background 的话 <button> 会走 UA 的 ButtonFace(白),
+     暗色主题下就是一块白框 —— 所以底色必须显式给 token */
+  background: var(--paper-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-6);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color var(--duration-forge) var(--ease-forge),
+    border-color var(--duration-forge) var(--ease-forge);
+}
+
+/* 暗色下 --border 已经够亮,hover 不能再靠 border;卡片面提亮/压暗一档 */
+.account-card:hover { background-color: var(--surface-hover); }
+.account-card[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.acct-stats {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  margin-top: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 项目行:多一个账户列 ---------- */
+
+.project-list .row {
+  grid-template-columns: 4ch minmax(0, 1fr) minmax(6ch, 16ch) auto;
+  grid-template-areas: "id title acct money";
+}
+
+.project-list .row .id { grid-area: id; }
+.project-list .row .title { grid-area: title; }
+.project-list .row .acct { grid-area: acct; }
+.project-list .row .money { grid-area: money; }
+
+.row .acct {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- 任务收益榜 ---------- */
 
 .cat-summary {
@@ -566,6 +683,125 @@ select[aria-invalid="true"], textarea[aria-invalid="true"],
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: var(--danger); }
 
+/* ---------- 设置弹窗 ---------- */
+
+dialog.settings {
+  width: min(440px, 92%);
+  margin: auto;
+  padding: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--paper-alt);
+  color: var(--ink);
+  box-shadow: var(--shadow-soft);
+}
+
+dialog.settings::backdrop {
+  background: var(--scrim);
+}
+
+.dlg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.dlg-head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  letter-spacing: -0.015em;
+}
+
+.dlg-body {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.dlg-body hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: var(--space-2) 0;
+}
+
+.dlg-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.dlg-actions button { flex: 1 1 auto; min-width: 0; }
+
+.dlg-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+#adminKey {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+
+.check label {
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+dialog.settings .hint {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  margin: 0;
+}
+
+/* 主题分段控制:两个 radio 按钮共用一组 */
+.seg {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+}
+
+.seg-item {
+  flex: 1;
+  min-height: 40px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color var(--duration-forge) var(--ease-forge),
+              color var(--duration-forge) var(--ease-forge),
+              border-color var(--duration-forge) var(--ease-forge);
+}
+
+.seg-item:hover { background: var(--layer-subtle); color: var(--ink); }
+
+.seg-item[aria-checked="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 footer {
   margin-top: var(--space-12);
   border-top: 1px solid var(--border);
@@ -578,6 +814,30 @@ footer .ok { color: var(--ok); }
 footer .bad { color: var(--danger); font-weight: 700; }
 
 /* ---------- 响应式 ---------- */
+
+/* 顶栏窄屏分三层:身份+图标动作 / 标签页 / 账户过滤,各占整行,不再互相挤 */
+@media (max-width: 1180px) {
+  .topbar-inner {
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand tabs actions"
+      "filter filter filter";
+  }
+  .tabs { margin-left: 0; }
+  .filterbox { justify-self: start; }
+}
+
+@media (max-width: 640px) {
+  .topbar { padding: var(--space-3) 0; }
+  .topbar-inner {
+    grid-template-areas:
+      "brand actions"
+      "tabs tabs"
+      "filter filter";
+  }
+  .brand .tag { display: none; }
+  .filterbox select { min-width: 12ch; max-width: 22ch; }
+}
 
 @media (max-width: 860px) {
   .two-col { grid-template-columns: minmax(0, 1fr); }
@@ -594,7 +854,11 @@ footer .bad { color: var(--danger); font-weight: 700; }
   .ledger .row .id, .ledger .row .kind { display: none; }
   .ledger .row.entry-row { grid-template-columns: 6ch minmax(0, 1fr) auto auto; }
   .edit-form { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .keybox { margin-left: 0; }
+  .project-list .row {
+    grid-template-columns: 3ch minmax(0, 1fr) auto;
+    grid-template-areas: "id title money" ". acct acct";
+  }
+  .project-list .row .money { text-align: right; }
 }
 
 @media (prefers-reduced-motion: reduce) {

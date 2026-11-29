@@ -12,13 +12,21 @@ const I18N = {
     brandTag: "AI work wallet",
     tabBoard: "Board", tabDesk: "Desk",
     keyLabel: "Employer key", keyPh: "value of data/admin.key",
-    saveKey: "Save key", refresh: "Refresh",
+    settingsTitle: "Settings", closeSettings: "Close settings",
+    rememberKey: "Remember this key in this browser",
+    rememberHint: "On: stored in this browser and reused on your next visit. Off: kept in memory only, gone when you close the page.",
+    saveKey: "Save key", forgetKey: "Forget saved key",
     keySaved: "Key saved in this browser, sent only to the local desk.",
+    keyCleared: "Key removed from this browser.",
+    keyInMemory: "Key kept for this session only — tick “Remember” to reuse it.",
+    keyStoredOn: "Key saved in this browser",
+    keyMissing: "No key yet — open Settings",
     keyNeeded: "This action needs the employer key.",
     keyMismatch: "Key mismatch.",
-    keyHow: " Grab it from data/admin.key, paste it above and hit “Save key”.",
+    keyHow: " Grab it from data/admin.key, paste it in Settings, then hit “Save key”.",
+    appearanceTitle: "Appearance", themeDarkBtn: "Dark", themeLightBtn: "Light",
     walletTitle: "AI wallet",
-    walletLede: "The cyber worker's purse: do well and it's +, mess up and it's −. The balance can go negative.",
+    walletLede: "The cyber worker's purse: do well and it's +, mess up and it's −. The balance can go negative. Click an account to filter the ledger and the projects.",
     walletsEmpty: "Nothing earned yet.",
     walletsEmptyDo: "AI starts a project → works → you record (+ wage / − fine), and the wallet appears.",
     rankTitle: "Earnings board", ledgerTitle: "Ledger", ledgerCount: "last 30 entries",
@@ -44,6 +52,20 @@ const I18N = {
     delHint: "clears entries and pay stubs together, balance is rolled back",
     auditOk: "Books consistent ✓", auditBad: "{n} inconsistencies found",
     account: "account",
+    filterLabel: "Account", filterAria: "Filter everything on this page by account",
+    filterAll: "All accounts ({n})",
+    accountsTitle: "Accounts", accountsCount: "{n} accounts",
+    clickToFilter: "Filter by account {agent}",
+    accountNone: "no account",
+    acctStatsOne: "{p} project", acctStatsMany: "{p} projects",
+    entryOne: "entry", entryMany: "entries", netShort: "net {net}",
+    taskEmptyAgent: "No projects for account {agent}.",
+    ledgerEmptyAgent: "No entries for account {agent} in the last 30.",
+    clearFilter: "Show all accounts",
+    ledgerFiltered: "{n} of last 30 · {agent}",
+    totalNFiltered: "{n} projects · account {agent}",
+    accountsEmpty: "No accounts yet.",
+    accountsEmptyDo: "An account appears as soon as an agent starts work.",
     ledgerEmptyTask: "No entries on this account yet — record the first one below.",
     entriesN: "{n} entries", netLabel: "project net",
     quoted: "quoted {p}",
@@ -71,8 +93,9 @@ const I18N = {
     save: "Save", cancel: "Cancel",
     streakLabel: "streak", totalLabel: "earned total",
     clickToOpen: "click to open", openedBy: "opened by", openedAt: "at",
-    auditLabel: "audit", edit: "Edit", del: "Del", langLabel: "Language",
-    themeDark: "Dark", themeLight: "Light",
+    auditLabel: "audit", edit: "Edit", del: "Del",
+    themeToDark: "Switch to dark theme", themeToLight: "Switch to light theme",
+    langToZh: "Switch to Chinese", langToEn: "Switch to English",
     footerNote: 'The key lives on the employer side only (this page and the CLI); AI environments never get AIMONEY_ADMIN_KEY, so the AI side has no way to mint money — but it can always inspect its own accounts via project_detail. Run "aimoney audit" regularly to verify the books.',
     cats: { 功能: "Feature", 修复: "Fix", 重构: "Refactor", 测试: "Test", 文档: "Docs", 运维: "Ops", 调研: "Research", 其他: "Other" },
     levels: [
@@ -91,11 +114,19 @@ const I18N = {
     brandTag: "AI 打工钱包",
     tabBoard: "看板", tabDesk: "记账台",
     keyLabel: "雇主密钥", keyPh: "data/admin.key 的值",
-    saveKey: "记住密钥", refresh: "刷新",
+    settingsTitle: "设置", closeSettings: "关闭设置",
+    rememberKey: "在本浏览器记住这个密钥",
+    rememberHint: "勾选:存在本浏览器里,下次打开自动填上。不勾选:只在本次会话内存里用,关闭页面就没了。",
+    saveKey: "保存密钥", forgetKey: "清除本机密钥",
     keySaved: "密钥已保存在本浏览器,只发往本机记账台。",
+    keyCleared: "已清除本浏览器里的密钥。",
+    keyInMemory: "只在本次会话内存里用一下;想下次自动带上就勾上「记住」。",
+    keyStoredOn: "密钥已存在本浏览器",
+    keyMissing: "还没填密钥——打开设置",
     keyNeeded: "这个操作需要雇主密钥。",
     keyMismatch: "密钥不匹配。",
-    keyHow: "去项目 data/admin.key 里取值,粘贴到上面输入框后点「记住密钥」。",
+    keyHow: "去项目 data/admin.key 里取值,打开「设置」粘贴后点「保存密钥」。",
+    appearanceTitle: "外观", themeDarkBtn: "暗色", themeLightBtn: "亮色",
     walletTitle: "AI 钱包",
     walletLede: "赛博打工人的钱袋:干好了 +,干砸了 −,余额可以为负。",
     walletsEmpty: "还没有入账。",
@@ -123,6 +154,20 @@ const I18N = {
     delHint: "连流水带工资条一起清,余额同步扣回",
     auditOk: "账本一致 ✓", auditBad: "发现 {n} 处不平账",
     account: "账户",
+    filterLabel: "账户", filterAria: "按账户过滤本页全部内容",
+    filterAll: "全部账户（{n}）",
+    accountsTitle: "账户", accountsCount: "{n} 个账户",
+    clickToFilter: "按账户 {agent} 过滤",
+    accountNone: "未指派",
+    acctStatsOne: "{p} 个项目", acctStatsMany: "{p} 个项目",
+    entryOne: "笔流水", entryMany: "笔流水", netShort: "净额 {net}",
+    taskEmptyAgent: "账户 {agent} 还没有项目。",
+    ledgerEmptyAgent: "账户 {agent} 在最近 30 笔里没有流水。",
+    clearFilter: "显示全部账户",
+    ledgerFiltered: "最近 30 笔中 {n} 笔 · {agent}",
+    totalNFiltered: "{n} 个项目 · 账户 {agent}",
+    accountsEmpty: "还没有账户。",
+    accountsEmptyDo: "AI 一开工就会开出账户,这里自动列出来。",
     ledgerEmptyTask: "账户上还没有流水,在下面记第一笔。",
     entriesN: "{n} 笔流水", netLabel: "项目净额",
     quoted: "申报工价 {p}",
@@ -150,8 +195,9 @@ const I18N = {
     save: "保存", cancel: "取消",
     streakLabel: "连击", totalLabel: "累计",
     clickToOpen: "点击进入", openedBy: "开工", openedAt: "开工于",
-    auditLabel: "对账", edit: "编辑", del: "删除", langLabel: "语言",
-    themeDark: "暗色", themeLight: "亮色",
+    auditLabel: "对账", edit: "编辑", del: "删除",
+    themeToDark: "切换到暗色", themeToLight: "切换到亮色",
+    langToZh: "切换为中文", langToEn: "切换为 English",
     footerNote: '密钥只放在雇主侧(本页与 CLI);AI 环境不配 AIMONEY_ADMIN_KEY,AI 侧没有发钱入口,但它的每一笔账都能用 project_detail 查到。定期运行 "aimoney audit" 可复核账本。',
     cats: { 功能: "功能", 修复: "修复", 重构: "重构", 测试: "测试", 文档: "文档", 运维: "运维", 调研: "调研", 其他: "其他" },
     levels: [
@@ -169,6 +215,12 @@ const I18N = {
 
 let lang = localStorage.getItem("aimoney_lang") || "en";
 let theme = localStorage.getItem("aimoney_theme") || "dark";
+
+/* 雇主密钥:liveKey 是真正发请求用的那把;remembered 决定它要不要进 localStorage */
+const KEY_STORE = "aimoney_admin_key";
+const KEY_REMEMBER = "aimoney_key_remember";
+let liveKey = "";
+let remembered = false;
 
 function t(key, params) {
   let s = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
@@ -190,16 +242,44 @@ function levelLabel(index) {
 
 function applyLang() {
   document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
-  if (typeof theme === "string") {
-    $("#themeBtn").textContent = theme === "dark" ? t("themeLight") : t("themeDark");
-  }
   document.querySelectorAll("[data-i18n]").forEach((n) => {
     n.textContent = t(n.dataset.i18n);
   });
   document.querySelectorAll("[data-i18n-ph]").forEach((n) => {
     n.placeholder = t(n.dataset.i18nPh);
   });
-  $("#langBtn").textContent = lang === "en" ? "中文" : "English";
+  document.querySelectorAll("[data-i18n-aria]").forEach((n) => {
+    n.setAttribute("aria-label", t(n.dataset.i18nAria));
+  });
+  /* 下拉里的 option 文本不在 data-i18n 覆盖范围内,换语言时强制重建一次 */
+  filterSignature = "";
+  syncAccountFilter();
+  syncIconButtons();
+}
+
+/* 顶栏的两个图标按钮不带文字:说明全靠 aria + tooltip,换语言/换主题都要跟着刷新 */
+function syncIconButtons() {
+  const themeBtn = $("#themeBtn");
+  const themeLabel = theme === "dark" ? t("themeToLight") : t("themeToDark");
+  themeBtn.setAttribute("aria-label", themeLabel);
+  themeBtn.title = themeLabel;
+  const langBtn = $("#langBtn");
+  const langLabel = lang === "en" ? t("langToZh") : t("langToEn");
+  langBtn.setAttribute("aria-label", langLabel);
+  langBtn.title = langLabel;
+  syncSettingsBtn();
+}
+
+/* 设置按钮是图标,密钥状态全靠 aria 文字 + 小圆点(颜色不单独承载信息) */
+function syncSettingsBtn() {
+  const btn = $("#settingsBtn");
+  if (!btn) return;
+  const state = liveKey ? (remembered ? "ok" : "session") : "missing";
+  btn.dataset.keyState = state;
+  const hint = state === "ok" ? t("keyStoredOn") : state === "session" ? t("keyInMemory") : t("keyMissing");
+  const label = t("settingsTitle") + " · " + hint;
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
 }
 
 const VERDICT_LABEL = {
@@ -234,8 +314,114 @@ let selectedTaskId = null;
 let detail = null;     // /api/project/<id>
 let editingEntry = null;
 let timer = null;
+let accountFilter = localStorage.getItem("aimoney_account_filter") || "";
 
-/* ---------- 数据 ---------- */
+/* ---------- 账户过滤:顶栏一个 select,Board 流水与 Desk 项目共用同一状态 ---------- */
+
+const FILTER_KEY = "aimoney_account_filter";
+
+/* state 在第一次 loadState 之前是 null:这几个 helper 也会被 applyLang 用到,必须容错 */
+function accountStats(agent) {
+  const tasks = (state?.tasks || []).filter((x) => x.assignee === agent);
+  return {
+    projects: tasks.length,
+    net: tasks.reduce((s, x) => s + (x.net || 0), 0),
+    entries: tasks.reduce((s, x) => s + (x.entries || 0), 0),
+  };
+}
+
+function accountList() {
+  const seen = new Set();
+  const list = [];
+  for (const w of state?.wallets || []) {
+    if (seen.has(w.agent)) continue;
+    seen.add(w.agent);
+    list.push({
+      agent: w.agent, balance: w.balance, total_earned: w.total_earned,
+      streak: w.streak, level_index: w.level_index, level: w.level,
+    });
+  }
+  for (const x of state?.tasks || []) {
+    if (x.assignee && !seen.has(x.assignee)) {
+      seen.add(x.assignee);
+      list.push({ agent: x.assignee, balance: 0, total_earned: 0, streak: 0, level: "" });
+    }
+  }
+  for (const item of list) Object.assign(item, accountStats(item.agent));
+  return list;
+}
+
+function matchesAccount(agent) {
+  return !accountFilter || agent === accountFilter;
+}
+
+function visibleTasks() {
+  return (state?.tasks || []).filter((x) => matchesAccount(x.assignee));
+}
+
+function visibleLedger() {
+  return (state?.ledger || []).filter((r) => matchesAccount(r.agent));
+}
+
+function plural(n, oneKey, manyKey) {
+  return n === 1 ? t(oneKey) : t(manyKey);
+}
+
+function accountStatsLine(item) {
+  return [
+    `${item.projects} ${plural(item.projects, "acctStatsOne", "acctStatsMany")}`,
+    t("netShort", { net: signedMoney(item.net) }),
+    `${item.entries} ${plural(item.entries, "entryOne", "entryMany")}`,
+  ].join(" · ");
+}
+
+function setAccountFilter(agent) {
+  accountFilter = agent || "";
+  if (accountFilter) localStorage.setItem(FILTER_KEY, accountFilter);
+  else localStorage.removeItem(FILTER_KEY);
+  taskPage = 1;
+  syncAccountFilter();
+  render();
+}
+
+let filterSignature = "";
+function syncAccountFilter() {
+  const sel = $("#accountFilter");
+  const list = accountList();
+  const sig = list.map((a) => a.agent).join("|");
+  if (sig !== filterSignature) {
+    filterSignature = sig;
+    sel.replaceChildren();
+    const all = el("option", null, t("filterAll", { n: list.length }));
+    all.value = "";
+    sel.append(all);
+    for (const a of list) {
+      const opt = el("option", null, `${a.agent} · ${money(a.balance)}`);
+      opt.value = a.agent;
+      sel.append(opt);
+    }
+  }
+  if (accountFilter && !list.some((a) => a.agent === accountFilter)) accountFilter = "";
+  sel.value = accountFilter;
+}
+
+/* 账户卡即筛选器:点一下过滤全站,再点一下取消 */
+function accountCard(item) {
+  const card = el("button", "account-card");
+  card.type = "button";
+  card.setAttribute("aria-pressed", accountFilter === item.agent ? "true" : "false");
+  card.setAttribute("aria-label", t("clickToFilter", { agent: item.agent }));
+  card.append(el("div", "agent", item.agent));
+  card.append(el("div", "money bal " + (item.balance < 0 ? "neg" : "pos"), money(item.balance)));
+  const level = typeof item.level_index === "number"
+    ? levelLabel(item.level_index) : item.level;
+  card.append(el("div", "sub",
+    `${level} · ${t("streakLabel")} ${item.streak} · ${t("totalLabel")} ${money(item.total_earned)}`));
+  card.append(el("div", "acct-stats", accountStatsLine(item)));
+  card.addEventListener("click", () =>
+    setAccountFilter(accountFilter === item.agent ? "" : item.agent));
+  return card;
+}
 
 async function loadState() {
   try {
@@ -300,14 +486,12 @@ function renderWallets() {
     return;
   }
   for (const w of state.wallets) {
-    const card = el("div", "wallet-card");
-    card.append(el("div", "agent", w.agent));
-    const bal = el("div", "money bal " + (w.balance < 0 ? "neg" : "pos"), money(w.balance));
-    card.append(bal);
-    const level = typeof w.level_index === "number"
-      ? levelLabel(w.level_index) : w.level;
-    card.append(el("div", "sub",
-      `${level} · ${t("streakLabel")} ${w.streak} · ${t("totalLabel")} ${money(w.total_earned)}`));
+    const card = accountCard({
+      agent: w.agent, balance: w.balance, total_earned: w.total_earned,
+      streak: w.streak, level_index: w.level_index, level: w.level,
+      ...accountStats(w.agent),
+    });
+    card.classList.add("wallet-card");
     box.append(card);
   }
 }
@@ -348,15 +532,27 @@ function renderRank() {
 function renderLedger() {
   const box = $("#ledgerList");
   box.replaceChildren();
-  if (!state.ledger.length) {
+  const rows = visibleLedger();
+  $("#ledgerCount").textContent = accountFilter
+    ? t("ledgerFiltered", { n: rows.length, agent: accountFilter })
+    : t("ledgerCount");
+  if (!rows.length) {
     const empty = el("div", "empty");
-    empty.append(el("p", null, t("ledgerEmpty")));
-    empty.append(el("p", "do", t("ledgerEmptyDo")));
+    if (accountFilter) {
+      empty.append(el("p", null, t("ledgerEmptyAgent", { agent: accountFilter })));
+      const all = el("button", "btn btn-compact", t("clearFilter"));
+      all.type = "button";
+      all.addEventListener("click", () => setAccountFilter(""));
+      empty.append(all);
+    } else {
+      empty.append(el("p", null, t("ledgerEmpty")));
+      empty.append(el("p", "do", t("ledgerEmptyDo")));
+    }
     box.append(empty);
     return;
   }
   const KIND = { pay: t("wage"), partial: t("partial"), penalty: t("fine"), adjust: t("adjust") };
-  for (const r of state.ledger) {
+  for (const r of rows) {
     const row = el("div", "row");
     row.append(el("span", "id", r.ts));
     row.append(el("span", "kind id", KIND[r.kind] || r.kind));
@@ -388,6 +584,8 @@ function renderAudit() {
 /* ---------- Tab 2:Desk ---------- */
 
 function renderDesk() {
+  syncAccountFilter();
+  $("#accountsSection").hidden = selectedTaskId !== null;
   if (selectedTaskId !== null) {
     $("#deskList").hidden = true;
     $("#projectDetail").hidden = false;
@@ -395,25 +593,51 @@ function renderDesk() {
   } else {
     $("#deskList").hidden = false;
     $("#projectDetail").hidden = true;
+    renderAccounts();
     renderTaskList();
   }
+}
+
+function renderAccounts() {
+  const box = $("#accountGrid");
+  box.replaceChildren();
+  const list = accountList();
+  $("#accountsCount").textContent = t("accountsCount", { n: list.length });
+  if (!list.length) {
+    const empty = el("div", "empty");
+    empty.append(el("p", null, t("accountsEmpty")));
+    empty.append(el("p", "do", t("accountsEmptyDo")));
+    box.append(empty);
+    return;
+  }
+  for (const item of list) box.append(accountCard(item));
 }
 
 function renderTaskList() {
   const box = $("#taskList");
   box.replaceChildren();
-  const all = state.tasks;
+  const all = visibleTasks();
   const pages = Math.max(1, Math.ceil(all.length / TASK_PAGE_SIZE));
   if (taskPage > pages) taskPage = pages;
   const shown = all.slice((taskPage - 1) * TASK_PAGE_SIZE, taskPage * TASK_PAGE_SIZE);
-  $("#taskCount").textContent = t("totalN", { n: all.length });
+  $("#taskCount").textContent = accountFilter
+    ? t("totalNFiltered", { n: all.length, agent: accountFilter })
+    : t("totalN", { n: all.length });
   $("#pageInfo").textContent = t("pageOf", { a: taskPage, b: pages });
   $("#prevPage").disabled = taskPage <= 1;
   $("#nextPage").disabled = taskPage >= pages;
   if (!shown.length) {
     const empty = el("div", "empty");
-    empty.append(el("p", null, t("taskEmpty")));
-    empty.append(el("p", "do", t("taskEmptyDo")));
+    if (accountFilter) {
+      empty.append(el("p", null, t("taskEmptyAgent", { agent: accountFilter })));
+      const allBtn = el("button", "btn btn-compact", t("clearFilter"));
+      allBtn.type = "button";
+      allBtn.addEventListener("click", () => setAccountFilter(""));
+      empty.append(allBtn);
+    } else {
+      empty.append(el("p", null, t("taskEmpty")));
+      empty.append(el("p", "do", t("taskEmptyDo")));
+    }
     box.append(empty);
     return;
   }
@@ -428,9 +652,11 @@ function renderTaskList() {
     title.append(el("small", null, t("rowHint", { p: money(item.bounty), n: item.entries || 0 })
       + " · " + t("clickToOpen")));
     row.append(title);
+    row.append(el("span", "acct", item.assignee || t("accountNone")));
     row.append(el("span", "money " + (net < 0 ? "neg" : "pos"), signedMoney(net)));
     row.setAttribute("aria-label",
-      `${item.title}, ${t("netLabel")} ${money(net)}, open`);
+      `${item.title}, ${t("account")} ${item.assignee || t("accountNone")}, ` +
+      `${t("netLabel")} ${money(net)}, open`);
     row.addEventListener("click", () => openProject(item.id));
     box.append(row);
   }
@@ -632,16 +858,19 @@ function setupEntryForm() {
 
 function applyTheme() {
   document.documentElement.dataset.theme = theme;
-  $("#themeBtn").textContent = theme === "dark" ? t("themeLight") : t("themeDark");
+  syncThemeSeg();
+  syncIconButtons();
+}
+
+function setTheme(next) {
+  theme = next;
+  localStorage.setItem("aimoney_theme", theme);
+  applyTheme();
 }
 
 function setupTheme() {
   applyTheme();
-  $("#themeBtn").addEventListener("click", () => {
-    theme = theme === "dark" ? "light" : "dark";
-    localStorage.setItem("aimoney_theme", theme);
-    applyTheme();
-  });
+  $("#themeBtn").addEventListener("click", () => setTheme(theme === "dark" ? "light" : "dark"));
 }
 
 function setupTabs() {
@@ -659,7 +888,39 @@ function setupLang() {
 }
 
 function getKey() {
-  return $("#adminKey").value.trim() || localStorage.getItem("aimoney_admin_key") || "";
+  return $("#adminKey").value.trim() || liveKey;
+}
+
+/* ---------- 设置弹窗:密钥只留在本机 ---------- */
+
+function openSettings() {
+  const dlg = $("#settingsDialog");
+  if (dlg && !dlg.open) dlg.showModal();
+  $("#settingsBtn").setAttribute("aria-expanded", "true");
+}
+
+function closeSettings() {
+  const dlg = $("#settingsDialog");
+  if (dlg && dlg.open) dlg.close();
+  $("#settingsBtn").setAttribute("aria-expanded", "false");
+}
+
+function syncThemeSeg() {
+  $("#themeDark").setAttribute("aria-checked", theme === "dark" ? "true" : "false");
+  $("#themeLight").setAttribute("aria-checked", theme === "light" ? "true" : "false");
+}
+
+function setupSettings() {
+  const dlg = $("#settingsDialog");
+  $("#settingsBtn").addEventListener("click", () => {
+    if (dlg && dlg.open) closeSettings();
+    else openSettings();
+  });
+  $("#settingsClose").addEventListener("click", closeSettings);
+  /* Esc / 原生 close 事件也要把 aria-expanded 落回 false */
+  if (dlg) dlg.addEventListener("close", () => $("#settingsBtn").setAttribute("aria-expanded", "false"));
+  $("#themeDark").addEventListener("click", () => setTheme("dark"));
+  $("#themeLight").addEventListener("click", () => setTheme("light"));
 }
 
 function hideKeyError() {
@@ -668,6 +929,8 @@ function hideKeyError() {
 }
 
 function showKeyError(msg) {
+  /* 输入框在弹窗里:先打开弹窗再报错,否则焦点会落进看不见的地方 */
+  openSettings();
   const hint = $("#keyHint");
   hint.textContent = t("keyNeeded") + " " + (msg || t("keyMismatch")) + t("keyHow");
   hint.hidden = false;
@@ -712,17 +975,50 @@ function resetBtn(btn, label) {
 }
 
 function setupKey() {
-  const saved = localStorage.getItem("aimoney_admin_key");
-  if (saved) $("#adminKey").value = saved;
+  const input = $("#adminKey");
+  remembered = localStorage.getItem(KEY_REMEMBER) === "1";
+  const saved = localStorage.getItem(KEY_STORE);
+  /* 没勾「记住」就什么都不读:上次勾过但这次想临时换 key 时,不该被旧值污染 */
+  if (saved && remembered) {
+    liveKey = saved;
+    input.value = saved;
+  } else {
+    liveKey = "";
+    remembered = false;
+  }
+  $("#rememberKey").checked = remembered;
+
+  $("#rememberKey").addEventListener("change", (ev) => {
+    remembered = ev.target.checked;
+    localStorage.setItem(KEY_REMEMBER, remembered ? "1" : "0");
+    const v = input.value.trim();
+    if (remembered && v) localStorage.setItem(KEY_STORE, v);
+    else localStorage.removeItem(KEY_STORE);
+    syncSettingsBtn();
+  });
+
   $("#saveKey").addEventListener("click", () => {
-    const v = $("#adminKey").value.trim();
-    if (!v) {
-      showKeyError(t("keyMismatch"));
-      return;
-    }
-    localStorage.setItem("aimoney_admin_key", v);
+    const v = input.value.trim();
+    if (!v) { showKeyError(""); return; }
+    liveKey = v;
     hideKeyError();
-    toast(t("keySaved"));
+    if (remembered) {
+      localStorage.setItem(KEY_STORE, v);
+      toast(t("keySaved"));
+    } else {
+      localStorage.removeItem(KEY_STORE);
+      toast(t("keyInMemory"));
+    }
+    syncSettingsBtn();
+  });
+
+  $("#forgetKey").addEventListener("click", () => {
+    liveKey = "";
+    localStorage.removeItem(KEY_STORE);
+    input.value = "";
+    hideKeyError();
+    toast(t("keyCleared"));
+    syncSettingsBtn();
   });
 }
 
@@ -750,12 +1046,18 @@ function setupPolling() {
   });
 }
 
+function setupFilter() {
+  $("#accountFilter").addEventListener("change", (ev) => setAccountFilter(ev.target.value));
+}
+
 setupTabs();
 setupTheme();
+setupSettings();
 setupLang();
 setupKey();
 setupEntryForm();
 setupPager();
+setupFilter();
 setupPolling();
 applyLang();
 loadState();
