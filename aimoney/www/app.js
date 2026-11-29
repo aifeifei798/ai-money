@@ -1,4 +1,4 @@
-/* aimoney accounts-desk frontend: Board / Desk tabs, EN·中文 bilingual.
+/* aimoney accounts-desk frontend: left account rail + right scope panel, EN·中文 bilingual.
    Vanilla fetch/DOM only; every piece of user data is rendered via textContent. */
 "use strict";
 
@@ -10,12 +10,14 @@ const I18N = {
   en: {
     appTitle: "aimoney · Accounts",
     brandTag: "AI work wallet",
-    tabBoard: "Board", tabDesk: "Desk",
-    keyLabel: "Employer key", keyPh: "value of data/admin.key",
-    settingsTitle: "Settings", closeSettings: "Close settings",
+    keyLabel: "Employer key",
+    keyPh: "value of data/admin.key",
+    settingsTitle: "Settings",
+    closeSettings: "Close settings",
     rememberKey: "Remember this key in this browser",
     rememberHint: "On: stored in this browser and reused on your next visit. Off: kept in memory only, gone when you close the page.",
-    saveKey: "Save key", forgetKey: "Forget saved key",
+    saveKey: "Save key",
+    forgetKey: "Forget saved key",
     keySaved: "Key saved in this browser, sent only to the local desk.",
     keyCleared: "Key removed from this browser.",
     keyInMemory: "Key kept for this session only — tick “Remember” to reuse it.",
@@ -24,53 +26,40 @@ const I18N = {
     keyNeeded: "This action needs the employer key.",
     keyMismatch: "Key mismatch.",
     keyHow: " Grab it from data/admin.key, paste it in Settings, then hit “Save key”.",
-    appearanceTitle: "Appearance", themeDarkBtn: "Dark", themeLightBtn: "Light",
-    walletTitle: "AI wallet",
-    walletLede: "The cyber worker's purse: do well and it's +, mess up and it's −. The balance can go negative. Click an account to filter the ledger and the projects.",
-    walletsEmpty: "Nothing earned yet.",
-    walletsEmptyDo: "AI starts a project → works → you record (+ wage / − fine), and the wallet appears.",
-    rankTitle: "Earnings board", ledgerTitle: "Ledger", ledgerCount: "last 30 entries",
-    earnHead: "Top earners", loseHead: "Money losers",
-    earnEmpty: "No paid projects yet.", loseEmpty: "Zero losses. Keep it up!",
+    appearanceTitle: "Appearance",
+    themeDarkBtn: "Dark",
+    themeLightBtn: "Light",
+    rankTitle: "Earnings board",
+    ledgerTitle: "Ledger",
+    ledgerCount: "{n} entries",
+    earnHead: "Top earners",
+    loseHead: "Money losers",
+    earnEmpty: "No paid projects yet.",
+    loseEmpty: "Zero losses. Keep it up!",
     ledgerEmpty: "The ledger is empty.",
     ledgerEmptyDo: "After the first entry, every + wage / − fine lands here.",
     catSummaryEmpty: "No projects yet.",
-    deskTitle: "Accounts desk",
-    deskLede: "Every project is an account: registered with a quoted price at start, entries stack on top, net = Σ entries. Click a project to record.",
-    projectList: "Projects", prevPage: "Prev", nextPage: "Next",
-    totalN: "{n} in total", pageOf: "Page {a}/{b}",
-    taskEmpty: "No project accounts yet.",
-    taskEmptyDo: "The AI registers projects itself via start_work; they appear here automatically.",
-    rowHint: "quoted {p} · {n} entries · click to record",
-    backToList: "← Back to projects",
-    entryHistory: "Entry history", newEntry: "New entry",
-    entryAmount: "Amount ($, unsigned)", entryAmountPh: "e.g. 1200 or 300.50",
+    entryHistory: "Entry history",
+    newEntry: "New entry",
+    entryAmount: "Amount ($, unsigned)",
+    entryAmountPh: "e.g. 1200 or 300.50",
     entryNote: "Employer note",
     entryNotePh: "e.g. Great work, +$300 bonus / crashed in prod, fined",
-    btnCredit: "Record +", btnFine: "Fine −",
+    btnCredit: "Record +",
+    btnFine: "Fine −",
     delProject: "Delete project",
     delHint: "clears entries and pay stubs together, balance is rolled back",
-    auditOk: "Books consistent ✓", auditBad: "{n} inconsistencies found",
-    account: "account",
-    filterLabel: "Account", filterAria: "Filter everything on this page by account",
-    filterAll: "All accounts ({n})",
-    accountsTitle: "Accounts", accountsCount: "{n} accounts",
-    clickToFilter: "Filter by account {agent}",
+    auditOk: "Books consistent ✓",
+    auditBad: "{n} inconsistencies found",
     accountNone: "no account",
-    acctStatsOne: "{p} project", acctStatsMany: "{p} projects",
-    entryOne: "entry", entryMany: "entries", netShort: "net {net}",
-    taskEmptyAgent: "No projects for account {agent}.",
-    ledgerEmptyAgent: "No entries for account {agent} in the last 30.",
-    clearFilter: "Show all accounts",
-    ledgerFiltered: "{n} of last 30 · {agent}",
-    totalNFiltered: "{n} projects · account {agent}",
-    accountsEmpty: "No accounts yet.",
-    accountsEmptyDo: "An account appears as soon as an agent starts work.",
     ledgerEmptyTask: "No entries on this account yet — record the first one below.",
-    entriesN: "{n} entries", netLabel: "project net",
+    entriesN: "{n} entries",
+    netLabel: "project net",
     quoted: "quoted {p}",
-    wage: "wage", fine: "fine", adjust: "adjustment", partial: "partial wage",
-    clickHint: "The AI records nothing by itself — it can inspect everything via project_detail.",
+    wage: "wage",
+    fine: "fine",
+    adjust: "adjustment",
+    partial: "partial wage",
     amountEmpty: "Amount is empty: enter a number, e.g. 1200 or 300.50.",
     amountInvalid: "Invalid amount: digits and at most two decimals only, e.g. 1200 or 300.50.",
     amountPositiveOnly: "Enter a positive amount here; wage or fine is chosen by the button.",
@@ -84,18 +73,24 @@ const I18N = {
     openFailed: "Failed to open project: {msg}",
     loadFailed: "Failed to load the books: {msg}",
     saving: "saving…",
-    netIs: "net {net}",
-    workWallet: "AI work wallet",
     fatalError: "Something went wrong: {msg}",
     retry: "Retry",
-    editAria: "Edit entry #{id}", delAria: "Delete entry #{id}",
-    editAmount: "Amount ($, signed)", editNote: "Employer note",
-    save: "Save", cancel: "Cancel",
-    streakLabel: "streak", totalLabel: "earned total",
-    clickToOpen: "click to open", openedBy: "opened by", openedAt: "at",
-    auditLabel: "audit", edit: "Edit", del: "Del",
-    themeToDark: "Switch to dark theme", themeToLight: "Switch to light theme",
-    langToZh: "Switch to Chinese", langToEn: "Switch to English",
+    editAria: "Edit entry #{id}",
+    delAria: "Delete entry #{id}",
+    editAmount: "Amount ($, signed)",
+    editNote: "Employer note",
+    save: "Save",
+    cancel: "Cancel",
+    streakLabel: "streak",
+    openedBy: "opened by",
+    openedAt: "at",
+    auditLabel: "audit",
+    edit: "Edit",
+    del: "Del",
+    themeToDark: "Switch to dark theme",
+    themeToLight: "Switch to light theme",
+    langToZh: "Switch to Chinese",
+    langToEn: "Switch to English",
     footerNote: 'The key lives on the employer side only (this page and the CLI); AI environments never get AIMONEY_ADMIN_KEY, so the AI side has no way to mint money — but it can always inspect its own accounts via project_detail. Run "aimoney audit" regularly to verify the books.',
     cats: { 功能: "Feature", 修复: "Fix", 重构: "Refactor", 测试: "Test", 文档: "Docs", 运维: "Ops", 调研: "Research", 其他: "Other" },
     levels: [
@@ -108,16 +103,49 @@ const I18N = {
       "L9 Distinguished · $85k-125k/mo",
       "L10 Google Fellow 👑 · $130k-250k/mo",
     ],
+
+    // rail + scope panel
+    railTitle: "AI accounts",
+    railCount: "{n} accounts",
+    railAll: "All accounts",
+    railAllSub: "{n} accounts · {m} entries",
+    railEmpty: "No AI accounts yet.",
+    railEmptyDo: "An account appears when an agent calls start_work.",
+    openAria: "Open {agent} — {n} projects, net {net}",
+    untitledProject: "Untitled project",
+    statusLabel: "status",
+    scopeAllKicker: "Whole wallet",
+    scopeAllTitle: "All accounts",
+    scopeAllLede: "Everything across accounts: income and fines from every wallet, plus the newest ledger entries.",
+    scopeAcctKicker: "AI account",
+    scopeAcctLede: "This account alone: income, fines and net come from its own wallet. Its projects are listed below — open one to record.",
+    scopeTaskKicker: "{agent} · project",
+    scopeTaskLede: "This project alone: income, fines and net come from its own entries, and bookkeeping here writes only to it.",
+    incomeLabel: "Income",
+    finesLabel: "Fines",
+    splitNoteAll: "Income = Σ wallet earnings · Fines = earnings − balance (full history, not just the 30 shown)",
+    splitNoteAcct: "Income = what this wallet has earned · Fines = earnings − current balance · Net = balance",
+    splitNoteOne: "Split across {n} entries · income = positive, fines = negative · net = income − fines",
+    acctProjects: "Projects under this account",
+    acctProjectCount: "{n} projects",
+    acctNoProjects: "Nothing under this account yet.",
+    accountMissing: "This account no longer exists.",
+    openProjectAria: "Open project #{id} — {title}, net {net}",
+    backToAcct: "← {agent}'s projects",
+    backToAll: "← All accounts",
+    projectMissing: "This project no longer exists.",
   },
   zh: {
     appTitle: "aimoney · 记账台",
     brandTag: "AI 打工钱包",
-    tabBoard: "看板", tabDesk: "记账台",
-    keyLabel: "雇主密钥", keyPh: "data/admin.key 的值",
-    settingsTitle: "设置", closeSettings: "关闭设置",
+    keyLabel: "雇主密钥",
+    keyPh: "data/admin.key 的值",
+    settingsTitle: "设置",
+    closeSettings: "关闭设置",
     rememberKey: "在本浏览器记住这个密钥",
     rememberHint: "勾选:存在本浏览器里,下次打开自动填上。不勾选:只在本次会话内存里用,关闭页面就没了。",
-    saveKey: "保存密钥", forgetKey: "清除本机密钥",
+    saveKey: "保存密钥",
+    forgetKey: "清除本机密钥",
     keySaved: "密钥已保存在本浏览器,只发往本机记账台。",
     keyCleared: "已清除本浏览器里的密钥。",
     keyInMemory: "只在本次会话内存里用一下;想下次自动带上就勾上「记住」。",
@@ -126,53 +154,40 @@ const I18N = {
     keyNeeded: "这个操作需要雇主密钥。",
     keyMismatch: "密钥不匹配。",
     keyHow: "去项目 data/admin.key 里取值,打开「设置」粘贴后点「保存密钥」。",
-    appearanceTitle: "外观", themeDarkBtn: "暗色", themeLightBtn: "亮色",
-    walletTitle: "AI 钱包",
-    walletLede: "赛博打工人的钱袋:干好了 +,干砸了 −,余额可以为负。",
-    walletsEmpty: "还没有入账。",
-    walletsEmptyDo: "AI 开工 → 干活 → 你记一笔(+工资 / −罚款),钱包就会出现。",
-    rankTitle: "任务收益榜", ledgerTitle: "流水", ledgerCount: "最近 30 笔",
-    earnHead: "赚钱榜", loseHead: "赔钱榜",
-    earnEmpty: "还没有赚到钱的项目。", loseEmpty: "零亏损,保持!",
+    appearanceTitle: "外观",
+    themeDarkBtn: "暗色",
+    themeLightBtn: "亮色",
+    rankTitle: "任务收益榜",
+    ledgerTitle: "流水",
+    ledgerCount: "{n} 笔流水",
+    earnHead: "赚钱榜",
+    loseHead: "赔钱榜",
+    earnEmpty: "还没有赚到钱的项目。",
+    loseEmpty: "零亏损,保持!",
     ledgerEmpty: "账本还是空的。",
     ledgerEmptyDo: "第一次记账后,每一笔 +工资 / −罚款都会记在这里。",
     catSummaryEmpty: "还没有项目。",
-    deskTitle: "记账台",
-    deskLede: "每个项目 = 一个账户:开工登记报价,账一笔笔往上记,净额 = Σ流水;点项目进详情记账。",
-    projectList: "项目账户", prevPage: "上一页", nextPage: "下一页",
-    totalN: "共 {n} 个", pageOf: "第 {a}/{b} 页",
-    taskEmpty: "还没有项目账户。",
-    taskEmptyDo: "AI 干活时会自己 start_work 开工登记,登记后自动出现在这里。",
-    rowHint: "申报工价 {p} · {n} 笔流水 · 点击进入记账",
-    backToList: "← 返回项目列表",
-    entryHistory: "记账历史", newEntry: "新增一笔",
-    entryAmount: "实际金额($,不带符号)", entryAmountPh: "例如:1200 或 300.50",
+    entryHistory: "记账历史",
+    newEntry: "新增一笔",
+    entryAmount: "实际金额($,不带符号)",
+    entryAmountPh: "例如:1200 或 300.50",
     entryNote: "雇主说明",
     entryNotePh: "例如:干得好,加 300 奖金 / 上线后崩了,罚",
-    btnCredit: "记入账 +", btnFine: "记罚款 −",
+    btnCredit: "记入账 +",
+    btnFine: "记罚款 −",
     delProject: "删除此项目",
     delHint: "连流水带工资条一起清,余额同步扣回",
-    auditOk: "账本一致 ✓", auditBad: "发现 {n} 处不平账",
-    account: "账户",
-    filterLabel: "账户", filterAria: "按账户过滤本页全部内容",
-    filterAll: "全部账户（{n}）",
-    accountsTitle: "账户", accountsCount: "{n} 个账户",
-    clickToFilter: "按账户 {agent} 过滤",
+    auditOk: "账本一致 ✓",
+    auditBad: "发现 {n} 处不平账",
     accountNone: "未指派",
-    acctStatsOne: "{p} 个项目", acctStatsMany: "{p} 个项目",
-    entryOne: "笔流水", entryMany: "笔流水", netShort: "净额 {net}",
-    taskEmptyAgent: "账户 {agent} 还没有项目。",
-    ledgerEmptyAgent: "账户 {agent} 在最近 30 笔里没有流水。",
-    clearFilter: "显示全部账户",
-    ledgerFiltered: "最近 30 笔中 {n} 笔 · {agent}",
-    totalNFiltered: "{n} 个项目 · 账户 {agent}",
-    accountsEmpty: "还没有账户。",
-    accountsEmptyDo: "AI 一开工就会开出账户,这里自动列出来。",
     ledgerEmptyTask: "账户上还没有流水,在下面记第一笔。",
-    entriesN: "{n} 笔流水", netLabel: "项目净额",
+    entriesN: "{n} 笔流水",
+    netLabel: "项目净额",
     quoted: "申报工价 {p}",
-    wage: "工资", fine: "罚款", adjust: "调账", partial: "部分工资",
-    clickHint: "AI 自己一分钱记不了——但它的每一笔账都能用 project_detail 查到。",
+    wage: "工资",
+    fine: "罚款",
+    adjust: "调账",
+    partial: "部分工资",
     amountEmpty: "金额不能为空:填一个数字,例如 1200 或 300.50。",
     amountInvalid: "金额格式不对:只允许数字和最多两位小数,例如 1200 或 300.50。",
     amountPositiveOnly: "这里填正数金额,入账还是罚款用按钮选。",
@@ -186,18 +201,24 @@ const I18N = {
     openFailed: "打开项目失败:{msg}",
     loadFailed: "读取账本失败:{msg}",
     saving: "保存中…",
-    netIs: "净额 {net}",
-    workWallet: "AI 打工钱包",
     fatalError: "出错了:{msg}",
     retry: "重试",
-    editAria: "编辑流水 #{id}", delAria: "删除流水 #{id}",
-    editAmount: "金额($,带符号)", editNote: "雇主说明",
-    save: "保存", cancel: "取消",
-    streakLabel: "连击", totalLabel: "累计",
-    clickToOpen: "点击进入", openedBy: "开工", openedAt: "开工于",
-    auditLabel: "对账", edit: "编辑", del: "删除",
-    themeToDark: "切换到暗色", themeToLight: "切换到亮色",
-    langToZh: "切换为中文", langToEn: "切换为 English",
+    editAria: "编辑流水 #{id}",
+    delAria: "删除流水 #{id}",
+    editAmount: "金额($,带符号)",
+    editNote: "雇主说明",
+    save: "保存",
+    cancel: "取消",
+    streakLabel: "连击",
+    openedBy: "开工",
+    openedAt: "开工于",
+    auditLabel: "对账",
+    edit: "编辑",
+    del: "删除",
+    themeToDark: "切换到暗色",
+    themeToLight: "切换到亮色",
+    langToZh: "切换为中文",
+    langToEn: "切换为 English",
     footerNote: '密钥只放在雇主侧(本页与 CLI);AI 环境不配 AIMONEY_ADMIN_KEY,AI 侧没有发钱入口,但它的每一笔账都能用 project_detail 查到。定期运行 "aimoney audit" 可复核账本。',
     cats: { 功能: "功能", 修复: "修复", 重构: "重构", 测试: "测试", 文档: "文档", 运维: "运维", 调研: "调研", 其他: "其他" },
     levels: [
@@ -210,8 +231,40 @@ const I18N = {
       "L9 杰出打工人 · Distinguished · 月薪 $85k-125k",
       "L10 Google Fellow 👑 · 月薪 $130k-250k",
     ],
-  },
+
+    // rail + scope panel
+    railTitle: "AI 账户",
+    railCount: "{n} 个账户",
+    railAll: "全部账户",
+    railAllSub: "{n} 个账户 · {m} 笔流水",
+    railEmpty: "还没有 AI 账户。",
+    railEmptyDo: "AI 调 start_work 开工时就会创建账户。",
+    openAria: "打开 {agent} 的账户 — {n} 个项目,净额 {net}",
+    untitledProject: "未命名项目",
+    statusLabel: "状态",
+    scopeAllKicker: "整体核算",
+    scopeAllTitle: "全部账户",
+    scopeAllLede: "所有账户的合计:入账与罚款按钱包汇总,下面列最近 30 笔流水。",
+    scopeAcctKicker: "AI 账户",
+    scopeAcctLede: "单账户核算:入账、罚款、净额都来自它自己的钱包;下面列它名下的项目,点一个进去记账。",
+    scopeTaskKicker: "{agent} · 项目",
+    scopeTaskLede: "单项目核算:入账、罚款、净额都来自它自己的流水,记账也只写进这一个项目。",
+    incomeLabel: "入账",
+    finesLabel: "罚款",
+    splitNoteAll: "入账 = 各钱包累计入账之和 · 罚款 = 累计入账 − 当前余额(全量历史,不受 30 笔限制)",
+    splitNoteAcct: "入账 = 这个钱包累计赚到的钱 · 罚款 = 累计入账 − 当前余额 · 净额 = 钱包余额",
+    splitNoteOne: "按 {n} 笔流水拆分 · 入账为正、罚款为负 · 净额 = 入账 − 罚款",
+    acctProjects: "该账户名下的项目",
+    acctProjectCount: "{n} 个项目",
+    acctNoProjects: "这个账户名下还没有项目。",
+    accountMissing: "这个账户已不存在。",
+    openProjectAria: "打开项目 #{id} — {title},净额 {net}",
+    backToAcct: "← 返回 {agent} 的项目列表",
+    backToAll: "← 返回全部账户",
+    projectMissing: "这个项目已不存在。",
+  }
 };
+
 
 let lang = localStorage.getItem("aimoney_lang") || "en";
 let theme = localStorage.getItem("aimoney_theme") || "dark";
@@ -251,9 +304,6 @@ function applyLang() {
   document.querySelectorAll("[data-i18n-aria]").forEach((n) => {
     n.setAttribute("aria-label", t(n.dataset.i18nAria));
   });
-  /* 下拉里的 option 文本不在 data-i18n 覆盖范围内,换语言时强制重建一次 */
-  filterSignature = "";
-  syncAccountFilter();
   syncIconButtons();
 }
 
@@ -282,428 +332,517 @@ function syncSettingsBtn() {
   btn.title = label;
 }
 
+/* ---------- 共享 helper ---------- */
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+/* 金额一律整数美分;展示走美元 */
+function money(fen) {
+  const s = (Math.abs(fen) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (fen < 0 ? "-" : "") + "$" + s;
+}
+function signedMoney(fen) {
+  return (fen >= 0 ? "+" : "-") + money(Math.abs(fen));
+}
+function moneyClass(fen) {
+  return fen > 0 ? "pos" : fen < 0 ? "neg" : "";
+}
+
+/* 本产品的 signature:数字变化时从边缘滑入并逐位定格。只在文本真的变过时播,
+   且 prefers-reduced-motion 下直接跳过(动效只碰 transform/opacity,不碰布局属性)。 */
+function rollMoney(node, text) {
+  if (!node) return;
+  if (node.textContent === text) return;
+  node.textContent = text;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  node.classList.remove("roll");
+  void node.offsetWidth;
+  node.classList.add("roll");
+}
+
 const VERDICT_LABEL = {
   "+": { en: "👍 good", zh: "好评 ✅" },
   "-": { en: "👎 bad", zh: "差评 ❌" },
 };
 
-const TASK_PAGE_SIZE = 10;
+/* ---------- 核算范围与派生数据 ---------- */
 
-function el(tag, cls, text) {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined && text !== null) n.textContent = text;
-  return n;
-}
-
-function money(fen) {
-  const s = (Math.abs(fen) / 100).toLocaleString("en-US", {
-    minimumFractionDigits: 2, maximumFractionDigits: 2,
-  });
-  return "$" + (fen < 0 ? "-" : "") + s;
-}
-
-function signedMoney(fen) {
-  return (fen >= 0 ? "+" : "") + money(fen);
-}
-
-let state = null;      // /api/state
-let tab = "board";     // board | desk
-let taskPage = 1;
-let selectedTaskId = null;
-let detail = null;     // /api/project/<id>
+const SCOPE_KEY = "aimoney_scope";   /* 记住当前核算范围 */
+let state = null;                 /* /api/state 的原始负载 */
+let scope = localStorage.getItem(SCOPE_KEY) || "all";
+let detail = null;                /* 选中项目账户的 /api/project/<id> 负载 */
 let editingEntry = null;
+let railSig = "";
 let timer = null;
-let accountFilter = localStorage.getItem("aimoney_account_filter") || "";
 
-/* ---------- 账户过滤:顶栏一个 select,Board 流水与 Desk 项目共用同一状态 ---------- */
+/* 三种核算范围,scope 一律是字符串:all / acct:<agent> / task:<id>。
+   agent 可能带特殊字符,所以进 scope 前先 encode;旧版本存的是裸项目 id,
+   认出来直接当 task 处理,老书签不用重开。 */
+const ACCT_PREFIX = "acct:";
+const TASK_PREFIX = "task:";
+const acctScope = (agent) => ACCT_PREFIX + encodeURIComponent(agent);
+const taskScope = (id) => TASK_PREFIX + id;
+const scopeKind = (s) => {
+  if (s === "all") return "all";
+  if (s.startsWith(ACCT_PREFIX)) return "acct";
+  if (s.startsWith(TASK_PREFIX)) return "task";
+  return /^\d+$/.test(s) ? "task" : "all";
+};
+const scopeAgent = (s) => {
+  if (!s.startsWith(ACCT_PREFIX)) return "";
+  try { return decodeURIComponent(s.slice(ACCT_PREFIX.length)); }
+  catch { return s.slice(ACCT_PREFIX.length); }
+};
+const scopeTaskId = (s) => Number(s.startsWith(TASK_PREFIX) ? s.slice(TASK_PREFIX.length) : s);
+const normalizeScope = (raw) => {
+  const s = raw === undefined || raw === null || raw === "" ? "all" : String(raw);
+  const kind = scopeKind(s);
+  if (kind === "acct") return acctScope(scopeAgent(s));
+  if (kind === "task") return taskScope(scopeTaskId(s));
+  return "all";
+};
 
-const FILTER_KEY = "aimoney_account_filter";
-
-/* state 在第一次 loadState 之前是 null:这几个 helper 也会被 applyLang 用到,必须容错 */
-function accountStats(agent) {
-  const tasks = (state?.tasks || []).filter((x) => x.assignee === agent);
-  return {
-    projects: tasks.length,
-    net: tasks.reduce((s, x) => s + (x.net || 0), 0),
-    entries: tasks.reduce((s, x) => s + (x.entries || 0), 0),
-  };
+function taskList() {
+  return (state && state.tasks) || [];
+}
+function walletList() {
+  return (state && state.wallets) || [];
+}
+function findTask(id) {
+  return taskList().find((x) => String(x.id) === String(id)) || null;
 }
 
+/* 左栏的唯一单位 = AI 账户。钱包行是权威(余额与累计入账都在它身上),
+   项目按 assignee 挂进账户;assignee 有任务但没有钱包行时兜底建一条。 */
 function accountList() {
-  const seen = new Set();
-  const list = [];
-  for (const w of state?.wallets || []) {
-    if (seen.has(w.agent)) continue;
-    seen.add(w.agent);
-    list.push({
-      agent: w.agent, balance: w.balance, total_earned: w.total_earned,
-      streak: w.streak, level_index: w.level_index, level: w.level,
-    });
+  const accounts = new Map();
+  for (const w of walletList()) {
+    accounts.set(w.agent, { agent: w.agent, net: w.balance || 0, hasWallet: true, projects: [], last: "" });
   }
-  for (const x of state?.tasks || []) {
-    if (x.assignee && !seen.has(x.assignee)) {
-      seen.add(x.assignee);
-      list.push({ agent: x.assignee, balance: 0, total_earned: 0, streak: 0, level: "" });
+  for (const task of taskList()) {
+    const agent = task.assignee || "";
+    if (!agent) continue;
+    const acct = accounts.get(agent) || { agent, net: 0, hasWallet: false, projects: [], last: "" };
+    accounts.set(agent, acct);
+    acct.projects.push(task);
+    if (!acct.hasWallet) acct.net += task.net || 0;
+    if (String(task.created_at || "") > acct.last) acct.last = task.created_at || "";
+  }
+  /* 排序控件已删:固定按「最近有活的在前」(同一时刻按账户名),选行稳定 */
+  return Array.from(accounts.values()).sort(
+    (a, b) => String(b.last).localeCompare(String(a.last)) || a.agent.localeCompare(b.agent));
+}
+function findAccount(agent) {
+  return accountList().find((x) => x.agent === agent) || null;
+}
+function projectsOf(account) {
+  return (account ? account.projects : []).slice().sort(
+    (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) ||
+      String(b.id).localeCompare(String(a.id)));
+}
+/* 左栏只标账户:开着某个项目时高亮的仍是它所属的那个账户行 */
+function currentRailScope() {
+  const kind = scopeKind(scope);
+  if (kind === "all") return "all";
+  if (kind === "acct") return acctScope(scopeAgent(scope));
+  const task = findTask(scopeTaskId(scope));
+  return task && task.assignee ? acctScope(task.assignee) : "all";
+}
+
+/* 入账/罚款取的是钱包累计:total_earned 只加正流水(见 core.py 的 new_earned),
+   所以 Σtotal_earned = 入账、Σ(total_earned − balance) = 罚款、Σbalance = 净额。
+   全量精确,不受 /api/state 只给最近 30 笔流水的限制。 */
+function totalsForScope(s) {
+  const kind = scopeKind(s);
+  if (kind === "all") {
+    let income = 0, fines = 0, balance = 0;
+    for (const w of walletList()) {
+      income += w.total_earned || 0;
+      balance += w.balance || 0;
+      fines += (w.total_earned || 0) - (w.balance || 0);
     }
+    return { income, fines: Math.max(0, fines), net: balance, exact: true };
   }
-  for (const item of list) Object.assign(item, accountStats(item.agent));
-  return list;
+  if (kind === "acct") {
+    const w = walletList().find((x) => x.agent === scopeAgent(s));
+    if (w) {
+      const income = w.total_earned || 0, balance = w.balance || 0;
+      return { income, fines: Math.max(0, income - balance), net: balance, exact: true };
+    }
+    /* 没有钱包行时退回到项目净额:入账取正项、罚款取负项(净额仍自洽) */
+    let income = 0, fines = 0;
+    for (const t of taskList()) {
+      if (t.assignee !== scopeAgent(s)) continue;
+      const v = t.net || 0;
+      if (v > 0) income += v; else fines -= v;
+    }
+    return { income, fines, net: income - fines, exact: false };
+  }
+  /* 单个项目:用该项目自己的流水正负分拆 */
+  const entries = (detail && detail.entries) || [];
+  let income = 0, fines = 0, net = 0;
+  for (const e of entries) {
+    const a = e.amount || 0;
+    if (a >= 0) income += a; else fines -= a;
+    net += a;
+  }
+  return { income, fines, net, exact: !!detail };
 }
 
-function matchesAccount(agent) {
-  return !accountFilter || agent === accountFilter;
+/* ---------- 左栏:AI 账户 ---------- */
+
+/* 行内只放账户本身:名字 + 净额。日期、笔数、职级、项目名一律不进左栏。 */
+function railRow(acct) {
+  const row = el("button", "rail-row");
+  row.type = "button";
+  row.dataset.scope = acctScope(acct.agent);
+  row.setAttribute("role", "listitem");
+  const on = currentRailScope() === row.dataset.scope;
+  row.setAttribute("aria-current", on ? "true" : "false");
+  row.tabIndex = on ? 0 : -1;
+
+  row.appendChild(el("span", "rail-agent", acct.agent));
+  row.appendChild(el("span", "money rail-net " + moneyClass(acct.net), signedMoney(acct.net)));
+  row.setAttribute("aria-label",
+    t("openAria", { agent: acct.agent, n: acct.projects.length, net: money(acct.net) }));
+  return row;
 }
 
-function visibleTasks() {
-  return (state?.tasks || []).filter((x) => matchesAccount(x.assignee));
+/* 整条 rail 只留一个 tab 停靠点:当前账户行;没选中(全部)就停在「全部」 */
+function syncRailTab() {
+  const rows = Array.from($("#rail").querySelectorAll(".rail-row"));
+  rows.forEach((r) => { r.tabIndex = -1; });
+  const cur = currentRailScope();
+  const keep = cur === "all"
+    ? $("#railAll")
+    : ($("#railList .rail-row[data-scope=\"" + cur + "\"]") || $("#railList .rail-row") || $("#railAll"));
+  if (keep) keep.tabIndex = 0;
 }
 
-function visibleLedger() {
-  return (state?.ledger || []).filter((r) => matchesAccount(r.agent));
+function renderRail() {
+  const all = $("#railAll");
+  const list = $("#railList");
+  if (!all || !list || !state) return;
+
+  const accounts = accountList();
+  const cur = currentRailScope();
+  /* 轮询每 8s 跑一次:数据没变就整块不重建,免得打断键盘焦点 */
+  const sig = cur + "|" + accounts.map((x) => x.agent + ":" + x.net + ":" + x.projects.length).join("\x01");
+  const active = document.activeElement;
+  const hadFocus = active && active.closest && active.closest(".rail-row") ? active.dataset.scope : null;
+
+  const totals = totalsForScope("all");
+  rollMoney($("#railAllNet"), signedMoney(totals.net));
+  $("#railAllSub").textContent = t("railAllSub", {
+    n: accounts.length,
+    m: taskList().reduce((acc, x) => acc + (x.entries || 0), 0),
+  });
+  $("#railCount").textContent = t("railCount", { n: accounts.length });
+  $("#railAll").setAttribute("aria-current", cur === "all" ? "true" : "false");
+
+  if (sig === railSig) { syncRailTab(); return; }
+  railSig = sig;
+
+  list.innerHTML = "";
+  if (!accounts.length) {
+    const empty = el("div", "empty rail-empty");
+    empty.appendChild(el("p", "", t("railEmpty")));
+    empty.appendChild(el("p", "do", t("railEmptyDo")));
+    list.appendChild(empty);
+    syncRailTab();
+    return;
+  }
+
+  for (const acct of accounts) list.appendChild(railRow(acct));
+
+  /* 重建后把焦点还给原来那一行;没有的话给当前选中行 */
+  const back = hadFocus ? list.querySelector('.rail-row[data-scope="' + hadFocus + '"]')
+    : list.querySelector('.rail-row[aria-current="true"]');
+  if (back && hadFocus) back.focus();
+
+  /* 当前账户行滚进可视区(只在 rail 自己的滚动容器里滚) */
+  const curRow = cur !== "all" ? list.querySelector('.rail-row[data-scope="' + cur + '"]') : null;
+  if (curRow && $("#railScroll")) $("#railScroll").scrollTop = Math.max(0, curRow.offsetTop - $("#railScroll").clientHeight + curRow.offsetHeight + 12);
+
+  syncRailTab();
 }
 
-function plural(n, oneKey, manyKey) {
-  return n === 1 ? t(oneKey) : t(manyKey);
+/* 键盘在 rail 里用方向键走位,避免 100 个账户要按 100 次 Tab */
+function railKeyboard(ev) {
+  const rows = Array.from($("#rail").querySelectorAll(".rail-row"));
+  if (!rows.length) return;
+  const idx = rows.findIndex((r) => r === document.activeElement);
+  if (idx < 0) return;
+  let next = null;
+  if (ev.key === "ArrowDown") next = rows[idx + 1];
+  else if (ev.key === "ArrowUp") next = rows[idx - 1];
+  else if (ev.key === "Home") next = rows[0];
+  else if (ev.key === "End") next = rows[rows.length - 1];
+  if (!next) return;
+  ev.preventDefault();
+  rows.forEach((r) => { r.tabIndex = -1; });
+  next.tabIndex = 0;
+  next.focus();
+  if (next.dataset.scope !== "all") $("#railScroll").scrollTop = Math.max(0, next.offsetTop - $("#railScroll").clientHeight + next.offsetHeight + 12);
 }
 
-function accountStatsLine(item) {
-  return [
-    `${item.projects} ${plural(item.projects, "acctStatsOne", "acctStatsMany")}`,
-    t("netShort", { net: signedMoney(item.net) }),
-    `${item.entries} ${plural(item.entries, "entryOne", "entryMany")}`,
-  ].join(" · ");
-}
-
-function setAccountFilter(agent) {
-  accountFilter = agent || "";
-  if (accountFilter) localStorage.setItem(FILTER_KEY, accountFilter);
-  else localStorage.removeItem(FILTER_KEY);
-  taskPage = 1;
-  syncAccountFilter();
+async function setScope(next) {
+  scope = normalizeScope(next);
+  detail = null;
+  editingEntry = null;
+  if (scopeKind(scope) === "task") {
+    if (!findTask(scopeTaskId(scope))) {
+      scope = "all";
+    } else {
+      try { await loadDetail(scopeTaskId(scope)); } catch (e) {
+        toast(t("openFailed", { msg: e.message }), true);
+        scope = "all"; detail = null;
+      }
+    }
+  } else if (scopeKind(scope) === "acct" && !findAccount(scopeAgent(scope))) {
+    scope = "all";
+  }
+  localStorage.setItem(SCOPE_KEY, scope);
   render();
 }
 
-let filterSignature = "";
-function syncAccountFilter() {
-  const sel = $("#accountFilter");
-  const list = accountList();
-  const sig = list.map((a) => a.agent).join("|");
-  if (sig !== filterSignature) {
-    filterSignature = sig;
-    sel.replaceChildren();
-    const all = el("option", null, t("filterAll", { n: list.length }));
-    all.value = "";
-    sel.append(all);
-    for (const a of list) {
-      const opt = el("option", null, `${a.agent} · ${money(a.balance)}`);
-      opt.value = a.agent;
-      sel.append(opt);
-    }
+/* ---------- 右栏:核算范围头 + 入账/罚款/净额 ---------- */
+
+function renderScopeHead() {
+  const kind = scopeKind(scope);
+  const isAll = kind === "all";
+  const task = kind === "task" ? findTask(scopeTaskId(scope)) : null;
+  const acct = kind === "acct" ? findAccount(scopeAgent(scope)) : null;
+  const totals = totalsForScope(scope);
+
+  $("#scopeKicker").textContent = isAll
+    ? t("scopeAllKicker")
+    : kind === "acct" ? t("scopeAcctKicker")
+    : t("scopeTaskKicker", { agent: task ? task.assignee || t("accountNone") : t("accountNone") });
+  $("#scopeTitle").textContent = isAll
+    ? t("scopeAllTitle")
+    : kind === "acct" ? (acct ? acct.agent : t("accountMissing"))
+    : (task ? task.title || t("untitledProject") : t("projectMissing"));
+  $("#scopeLede").textContent = isAll
+    ? t("scopeAllLede")
+    : kind === "acct" ? t("scopeAcctLede") : t("scopeTaskLede");
+
+  const bar = $("#splitBar");
+  bar.innerHTML = "";
+  const cells = [
+    { label: t("incomeLabel"), text: signedMoney(totals.income), cls: "pos", key: "income" },
+    { label: t("finesLabel"), text: totals.fines ? signedMoney(-totals.fines) : "$0.00", cls: "neg", key: "fines" },
+    { label: t("netLabel"), text: signedMoney(totals.net), cls: moneyClass(totals.net), key: "net" },
+  ];
+  for (const c of cells) {
+    const cell = el("div", "split-cell");
+    cell.appendChild(el("span", "split-label", c.label));
+    const num = el("span", "split-num money " + c.cls);
+    num.dataset.splitKey = c.key;
+    cell.appendChild(num);
+    bar.appendChild(cell);
+    /* 只在数字变化时播签名动效 */
+    rollMoney(num, c.text);
   }
-  if (accountFilter && !list.some((a) => a.agent === accountFilter)) accountFilter = "";
-  sel.value = accountFilter;
+  $("#splitNote").textContent = isAll ? t("splitNoteAll")
+    : kind === "acct" ? t("splitNoteAcct")
+    : t("splitNoteOne", { n: (detail && detail.entries ? detail.entries.length : 0) });
 }
 
-/* 账户卡即筛选器:点一下过滤全站,再点一下取消 */
-function accountCard(item) {
-  const card = el("button", "account-card");
-  card.type = "button";
-  card.setAttribute("aria-pressed", accountFilter === item.agent ? "true" : "false");
-  card.setAttribute("aria-label", t("clickToFilter", { agent: item.agent }));
-  card.append(el("div", "agent", item.agent));
-  card.append(el("div", "money bal " + (item.balance < 0 ? "neg" : "pos"), money(item.balance)));
-  const level = typeof item.level_index === "number"
-    ? levelLabel(item.level_index) : item.level;
-  card.append(el("div", "sub",
-    `${level} · ${t("streakLabel")} ${item.streak} · ${t("totalLabel")} ${money(item.total_earned)}`));
-  card.append(el("div", "acct-stats", accountStatsLine(item)));
-  card.addEventListener("click", () =>
-    setAccountFilter(accountFilter === item.agent ? "" : item.agent));
-  return card;
-}
-
-async function loadState() {
-  try {
-    const r = await fetch("/api/state", { headers: { "Accept": "application/json" } });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    state = await r.json();
-    hideKeyError();
-    render();
-  } catch (e) {
-    showFatal(e);
-  }
-}
-
-async function loadDetail(taskId) {
-  const r = await fetch("/api/project/" + taskId);
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error || "HTTP " + r.status);
-  detail = data;
-}
-
-function showFatal(e) {
-  const box = $("#deskList");
-  box.replaceChildren();
-  const banner = el("div", "banner-error");
-  banner.append(el("span", null, t("loadFailed", { msg: e.message })));
-  const retry = el("button", "btn btn-compact", t("retry"));
-  retry.addEventListener("click", loadState);
-  banner.append(retry);
-  box.append(banner);
-}
-
-/* ---------- 渲染总入口 ---------- */
-
-function render() {
-  $("#tabBoard").hidden = tab !== "board";
-  $("#tabDesk").hidden = tab !== "desk";
-  $("#tabBtnBoard").setAttribute("aria-selected", tab === "board" ? "true" : "false");
-  $("#tabBtnDesk").setAttribute("aria-selected", tab === "desk" ? "true" : "false");
-  if (state) {
-    renderBoard();
-    renderDesk();
-  }
-}
-
-/* ---------- Tab 1:Board ---------- */
-
-function renderBoard() {
-  renderWallets();
-  renderRank();
-  renderLedger();
-  renderAudit();
-}
-
-function renderWallets() {
-  const box = $("#walletGrid");
-  box.replaceChildren();
-  if (!state.wallets.length) {
-    const empty = el("div", "empty");
-    empty.append(el("p", null, t("walletsEmpty")));
-    empty.append(el("p", "do", t("walletsEmptyDo")));
-    box.append(empty);
-    return;
-  }
-  for (const w of state.wallets) {
-    const card = accountCard({
-      agent: w.agent, balance: w.balance, total_earned: w.total_earned,
-      streak: w.streak, level_index: w.level_index, level: w.level,
-      ...accountStats(w.agent),
-    });
-    card.classList.add("wallet-card");
-    box.append(card);
-  }
-}
+/* ---------- 右栏:全部账户(收益榜 + 流水) ---------- */
+/* AI 钱包按账户分卡片已删掉:左 rail 已经按账户列了,右栏只留收益榜与流水。 */
 
 function boardRow(r) {
   const row = el("div", "row");
-  row.append(el("span", "id", "#" + r.id));
-  row.append(el("span", "cat", catLabel(r.category || "其他")));
+  row.appendChild(el("span", "id", "#" + r.id));
+  row.appendChild(el("span", "cat", catLabel(r.category || "其他")));
   const title = el("div", "title");
-  title.append(el("span", null, r.title));
-  if (r.settles) title.append(el("small", null, t("entriesN", { n: r.settles })));
-  row.append(title);
-  row.append(el("span", "money " + (r.earned < 0 ? "neg" : "pos"), signedMoney(r.earned)));
+  title.appendChild(el("span", "", r.title));
+  if (r.settles) title.appendChild(el("small", "", t("entriesN", { n: r.entries || 0 })));
+  row.appendChild(title);
+  row.appendChild(el("span", "money " + moneyClass(r.earned), signedMoney(r.earned)));
   return row;
 }
 
 function renderRank() {
-  const earnBox = $("#earnList");
-  const loseBox = $("#loseList");
-  earnBox.replaceChildren();
-  loseBox.replaceChildren();
-  const cats = (state.board.summary || [])
-    .map((s) => `${catLabel(s.category)} ${s.total >= 0 ? "+" : ""}${money(s.total)}`)
-    .join(" · ");
-  $("#catSummary").textContent = cats || t("catSummaryEmpty");
-  const fill = (box, rows, head, empty) => {
-    box.append(el("div", "list-head", head));
+  const board = (state && state.board) || {};
+  const catSummary = $("#catSummary");
+  const earn = $("#earnList");
+  const lose = $("#loseList");
+
+  const summary = board.summary || [];
+  catSummary.textContent = summary.length
+    ? summary.map((s) => catLabel(s.category) + " " + (s.total >= 0 ? "+" : "-") + money(s.total)).join(" · ")
+    : t("catSummaryEmpty");
+
+  const fill = (box, rows, head, emptyText) => {
+    box.innerHTML = "";
+    box.appendChild(el("p", "list-head", head));
     if (!rows.length) {
-      box.append(el("div", "empty", empty));
+      box.appendChild(el("p", "empty", emptyText));
       return;
     }
-    for (const r of rows) box.append(boardRow(r));
+    for (const r of rows) box.appendChild(boardRow(r));
   };
-  fill(earnBox, state.board.earn || [], t("earnHead"), t("earnEmpty"));
-  fill(loseBox, state.board.lose || [], t("loseHead"), t("loseEmpty"));
+  fill(earn, board.earn || [], t("earnHead"), t("earnEmpty"));
+  fill(lose, board.lose || [], t("loseHead"), t("loseEmpty"));
 }
+
+const KIND = { pay: () => t("wage"), partial: () => t("partial"), penalty: () => t("fine"), adjust: () => t("adjust") };
 
 function renderLedger() {
   const box = $("#ledgerList");
-  box.replaceChildren();
-  const rows = visibleLedger();
-  $("#ledgerCount").textContent = accountFilter
-    ? t("ledgerFiltered", { n: rows.length, agent: accountFilter })
-    : t("ledgerCount");
+  const rows = (state && state.ledger) || [];
+  $("#ledgerCount").textContent = t("ledgerCount", { n: rows.length });
+  box.innerHTML = "";
   if (!rows.length) {
-    const empty = el("div", "empty");
-    if (accountFilter) {
-      empty.append(el("p", null, t("ledgerEmptyAgent", { agent: accountFilter })));
-      const all = el("button", "btn btn-compact", t("clearFilter"));
-      all.type = "button";
-      all.addEventListener("click", () => setAccountFilter(""));
-      empty.append(all);
-    } else {
-      empty.append(el("p", null, t("ledgerEmpty")));
-      empty.append(el("p", "do", t("ledgerEmptyDo")));
-    }
-    box.append(empty);
+    box.appendChild(el("div", "empty", t("ledgerEmpty")));
+    box.appendChild(el("p", "empty do", t("ledgerEmptyDo")));
     return;
   }
-  const KIND = { pay: t("wage"), partial: t("partial"), penalty: t("fine"), adjust: t("adjust") };
   for (const r of rows) {
     const row = el("div", "row");
-    row.append(el("span", "id", r.ts));
-    row.append(el("span", "kind id", KIND[r.kind] || r.kind));
-    const memo = el("div", "title");
-    memo.append(el("span", null, r.agent));
-    if (r.task_id) memo.append(el("small", null,
-      `#${r.task_id}`
-      + (r.verdict ? " · " + (VERDICT_LABEL[r.verdict] ? VERDICT_LABEL[r.verdict][lang] : r.verdict) : "")
-      + (r.memo ? " · " + r.memo : "")));
-    row.append(memo);
-    row.append(el("span", "money " + (r.amount < 0 ? "neg" : "pos"), signedMoney(r.amount)));
-    box.append(row);
+    row.appendChild(el("span", "id", r.ts));
+    row.appendChild(el("span", "kind", KIND[r.kind] ? KIND[r.kind]() : r.kind));
+    const title = el("div", "title");
+    title.appendChild(el("span", "", r.agent));
+    const bits = [];
+    bits.push("#" + r.task_id);
+    if (r.verdict) bits.push(VERDICT_LABEL[r.verdict] ? VERDICT_LABEL[r.verdict][lang] : r.verdict);
+    if (r.memo) bits.push(r.memo);
+    title.appendChild(el("small", "", bits.join(" · ")));
+    row.appendChild(title);
+    row.appendChild(el("span", "money " + moneyClass(r.amount), signedMoney(r.amount)));
+    box.appendChild(row);
+  }
+}
+
+/* ---------- 右栏:单个 AI 账户下的项目 ---------- */
+
+/* 账户视图里的项目行 = 可点的按钮,点进去才切到 task 范围 */
+function projectRow(p) {
+  const row = el("button", "row project-row");
+  row.type = "button";
+  row.dataset.taskId = String(p.id);
+
+  row.appendChild(el("span", "id", "#" + p.id));
+  row.appendChild(el("span", "cat", catLabel(p.category || "其他")));
+
+  const title = el("div", "title");
+  title.appendChild(el("span", "", p.title || t("untitledProject")));
+  const bits = [];
+  bits.push((p.created_at || "").slice(0, 10));
+  bits.push(t("entriesN", { n: p.entries || 0 }));
+  title.appendChild(el("small", "", bits.join(" · ")));
+  row.appendChild(title);
+
+  row.appendChild(el("span", "money " + moneyClass(p.net || 0), signedMoney(p.net || 0)));
+  row.setAttribute("aria-label",
+    t("openProjectAria", { id: p.id, title: p.title || t("untitledProject"), net: money(p.net || 0) }));
+  return row;
+}
+
+function renderAccount() {
+  const box = $("#acctProjectRows");
+  const acct = findAccount(scopeAgent(scope));
+  const ps = projectsOf(acct);
+  $("#acctProjectCount").textContent = t("acctProjectCount", { n: ps.length });
+  box.innerHTML = "";
+  if (!ps.length) {
+    box.appendChild(el("div", "empty", acct ? t("acctNoProjects") : t("accountMissing")));
+    return;
+  }
+  for (const p of ps) {
+    const row = projectRow(p);
+    row.addEventListener("click", () => setScope(taskScope(p.id)));
+    box.appendChild(row);
   }
 }
 
 function renderAudit() {
   const line = $("#auditLine");
-  line.replaceChildren();
-  if (state.audit_ok) {
-    line.append(t("auditLabel") + ":", el("span", "ok", " " + t("auditOk")));
+  line.innerHTML = "";
+  const ok = state && state.audit_ok;
+  const problems = (state && state.audit_problems) || [];
+  line.appendChild(el("span", "count-label", t("auditLabel") + " "));
+  if (ok) {
+    line.appendChild(el("span", "ok", t("auditOk")));
   } else {
-    line.append(t("auditLabel") + ":", el("span", "bad", " " + t("auditBad", { n: state.audit_problems.length })));
-    const ul = el("ul");
-    for (const p of state.audit_problems) ul.append(el("li", null, p));
-    line.append(ul);
-  }
-}
-
-/* ---------- Tab 2:Desk ---------- */
-
-function renderDesk() {
-  syncAccountFilter();
-  $("#accountsSection").hidden = selectedTaskId !== null;
-  if (selectedTaskId !== null) {
-    $("#deskList").hidden = true;
-    $("#projectDetail").hidden = false;
-    renderDetail();
-  } else {
-    $("#deskList").hidden = false;
-    $("#projectDetail").hidden = true;
-    renderAccounts();
-    renderTaskList();
-  }
-}
-
-function renderAccounts() {
-  const box = $("#accountGrid");
-  box.replaceChildren();
-  const list = accountList();
-  $("#accountsCount").textContent = t("accountsCount", { n: list.length });
-  if (!list.length) {
-    const empty = el("div", "empty");
-    empty.append(el("p", null, t("accountsEmpty")));
-    empty.append(el("p", "do", t("accountsEmptyDo")));
-    box.append(empty);
-    return;
-  }
-  for (const item of list) box.append(accountCard(item));
-}
-
-function renderTaskList() {
-  const box = $("#taskList");
-  box.replaceChildren();
-  const all = visibleTasks();
-  const pages = Math.max(1, Math.ceil(all.length / TASK_PAGE_SIZE));
-  if (taskPage > pages) taskPage = pages;
-  const shown = all.slice((taskPage - 1) * TASK_PAGE_SIZE, taskPage * TASK_PAGE_SIZE);
-  $("#taskCount").textContent = accountFilter
-    ? t("totalNFiltered", { n: all.length, agent: accountFilter })
-    : t("totalN", { n: all.length });
-  $("#pageInfo").textContent = t("pageOf", { a: taskPage, b: pages });
-  $("#prevPage").disabled = taskPage <= 1;
-  $("#nextPage").disabled = taskPage >= pages;
-  if (!shown.length) {
-    const empty = el("div", "empty");
-    if (accountFilter) {
-      empty.append(el("p", null, t("taskEmptyAgent", { agent: accountFilter })));
-      const allBtn = el("button", "btn btn-compact", t("clearFilter"));
-      allBtn.type = "button";
-      allBtn.addEventListener("click", () => setAccountFilter(""));
-      empty.append(allBtn);
-    } else {
-      empty.append(el("p", null, t("taskEmpty")));
-      empty.append(el("p", "do", t("taskEmptyDo")));
+    line.appendChild(el("span", "bad", t("auditBad", { n: problems.length })));
+    if (problems.length) {
+      const ul = el("ul", "count");
+      for (const p of problems) ul.appendChild(el("li", "", p));
+      line.appendChild(ul);
     }
-    box.append(empty);
-    return;
-  }
-  for (const item of shown) {
-    const net = item.net || 0;
-    const row = el("button", "row project-row");
-    row.type = "button";
-    row.append(el("span", "id", "#" + item.id));
-    const title = el("div", "title");
-    title.append(el("span", "cat", "[" + catLabel(item.category || "其他") + "] "));
-    title.append(el("span", null, item.title));
-    title.append(el("small", null, t("rowHint", { p: money(item.bounty), n: item.entries || 0 })
-      + " · " + t("clickToOpen")));
-    row.append(title);
-    row.append(el("span", "acct", item.assignee || t("accountNone")));
-    row.append(el("span", "money " + (net < 0 ? "neg" : "pos"), signedMoney(net)));
-    row.setAttribute("aria-label",
-      `${item.title}, ${t("account")} ${item.assignee || t("accountNone")}, ` +
-      `${t("netLabel")} ${money(net)}, open`);
-    row.addEventListener("click", () => openProject(item.id));
-    box.append(row);
   }
 }
 
-async function openProject(taskId) {
-  try {
-    await loadDetail(taskId);
-    selectedTaskId = taskId;
-    editingEntry = null;
-    render();
-    $("#projectDetail").scrollIntoView({ block: "start" });
-  } catch (e) {
-    toast(t("openFailed", { msg: e.message }), true);
-  }
-}
-
-function backToList() {
-  selectedTaskId = null;
-  detail = null;
-  editingEntry = null;
-  render();
-}
+/* ---------- 右栏:单个项目账户 ---------- */
 
 function renderDetail() {
-  const task = detail.task;
   const head = $("#detailHead");
-  head.replaceChildren();
+  head.innerHTML = "";
+  if (!detail || !detail.task) {
+    head.appendChild(el("div", "empty", t("projectMissing")));
+    $("#delProject").disabled = true;
+    return;
+  }
+  const task = detail.task;
+  const totals = totalsForScope(scope);
+
+  /* 回程路:账户还在就回它的账户视图(左栏高亮跟着走),账户没了就回全量视图 */
+  const nav = el("div", "detail-nav");
+  const owner = task.assignee;
+  const ownerLive = owner ? findAccount(owner) : null;
+  const back = el("button", "btn btn-compact btn-ghost", "");
+  back.type = "button";
+  back.textContent = ownerLive ? t("backToAcct", { agent: owner }) : t("backToAll");
+  back.addEventListener("click", () => setScope(ownerLive ? acctScope(owner) : "all"));
+  nav.appendChild(back);
+  if (ownerLive) {
+    const toAll = el("button", "btn btn-compact btn-ghost", t("backToAll"));
+    toAll.type = "button";
+    toAll.addEventListener("click", () => setScope("all"));
+    nav.appendChild(toAll);
+  }
+  head.appendChild(nav);
+
   const card = el("div", "review-card");
   const main = el("div", "review-main");
-  main.append(el("p", "review-title",
-    "#" + task.id + " [" + catLabel(task.category || "其他") + "] " + task.title));
-  const meta = el("p", "meta");
-  meta.append(t("openedBy") + " ");
-  meta.append(el("b", null, task.assignee || "—"));
-  meta.append(" · " + t("openedAt") + " " + (task.claimed_at || "—"));
-  if (task.desc) meta.append(" · " + task.desc);
-  main.append(meta);
-  const side = el("div", null);
-  side.append(el("div", "money money-big" + (detail.net < 0 ? " neg" : ""),
-    signedMoney(detail.net)));
-  side.append(el("div", "money-sub",
-    t("netLabel") + " (Σ) / " + t("quoted", { p: money(task.bounty) })));
-  card.append(main, side);
-  head.append(card);
+  const title = el("p", "review-title");
+  title.appendChild(el("span", "", "#" + task.id));
+  title.appendChild(el("span", "review-cat", "[" + catLabel(task.category) + "]"));
+  title.appendChild(el("span", "review-project", task.title || ""));
+  main.appendChild(title);
 
-  renderEntries();
+  const meta = el("p", "meta");
+  meta.appendChild(el("span", "", t("openedBy") + " "));
+  const who = el("b", "", task.assignee || t("accountNone"));
+  meta.appendChild(who);
+  meta.appendChild(el("span", "", " · " + t("openedAt") + " "));
+  const when = el("b", "", task.created_at || task.claimed_at || "—");
+  meta.appendChild(when);
+  if (task.status) meta.appendChild(el("span", "", " · " + t("statusLabel") + " " + el("b", "", task.status).textContent));
+  if (task.desc) meta.appendChild(el("span", "", " · " + task.desc));
+  main.appendChild(meta);
+  card.appendChild(main);
+
+  const right = el("div", "");
+  const big = el("div", "money money-big " + moneyClass(detail.net));
+  big.dataset.splitKey = "net";
+  right.appendChild(big);
+  right.appendChild(el("div", "money-sub",
+    t("netLabel") + " (Σ) / " + t("quoted", { p: money(task.bounty) })));
+  card.appendChild(right);
+  rollMoney(big, signedMoney(detail.net));
+  rollMoney($("#splitBar .split-num[data-split-key='net']"), signedMoney(totals.net));
+
+  head.appendChild(card);
 
   const form = $("#entryForm");
   form.dataset.taskId = task.id;
@@ -713,148 +852,253 @@ function renderDetail() {
 
 function renderEntries() {
   const box = $("#entryRows");
-  box.replaceChildren();
-  if (!detail.entries.length) {
-    box.append(el("div", "empty", t("ledgerEmptyTask")));
+  box.innerHTML = "";
+  const entries = (detail && detail.entries) || [];
+  $("#entryCount").textContent = t("entriesN", { n: entries.length });
+  if (!entries.length) {
+    box.appendChild(el("div", "empty", t("ledgerEmptyTask")));
     return;
   }
-  for (const e of detail.entries) {
-    box.append(editingEntry === e.id ? editEntryRow(e) : entryRow(e));
+  for (const e of entries) {
+    box.appendChild(editingEntry === e.id ? editEntryRow(e) : entryRow(e));
   }
 }
 
 function entryRow(e) {
   const row = el("div", "row entry-row");
-  row.append(el("span", "id", `#${e.id}`));
-  row.append(el("span", "cat", e.amount >= 0 ? t("wage") : t("fine")));
-  const memo = el("div", "title");
-  memo.append(el("span", null, e.ts));
-  if (e.memo) memo.append(el("small", null, e.memo));
-  row.append(memo);
-  row.append(el("span", "money " + (e.amount < 0 ? "neg" : "pos"), signedMoney(e.amount)));
+  row.appendChild(el("span", "id", "#" + e.id));
+  row.appendChild(el("span", "cat", e.amount >= 0 ? t("wage") : t("fine")));
+  const title = el("div", "title");
+  title.appendChild(el("span", "", e.ts));
+  if (e.memo) title.appendChild(el("small", "", e.memo));
+  row.appendChild(title);
+  row.appendChild(el("span", "money " + moneyClass(e.amount), signedMoney(e.amount)));
+
   const ops = el("div", "entry-ops");
-  const editBtn = el("button", "btn btn-compact", t("edit"));
-  editBtn.type = "button";
-  editBtn.setAttribute("aria-label", t("editAria", { id: e.id }));
-  editBtn.addEventListener("click", () => { editingEntry = e.id; renderEntries(); });
-  const delBtn = el("button", "btn btn-compact btn-danger", t("del"));
-  delBtn.type = "button";
-  delBtn.setAttribute("aria-label", t("delAria", { id: e.id }));
-  delBtn.addEventListener("click", () => deleteEntry(e));
-  ops.append(editBtn, delBtn);
-  row.append(ops);
+  const edit = el("button", "btn btn-compact", t("edit"));
+  edit.type = "button";
+  edit.setAttribute("aria-label", t("editAria", { id: e.id }));
+  edit.addEventListener("click", () => { editingEntry = e.id; renderEntries(); });
+  ops.appendChild(edit);
+
+  const del = el("button", "btn btn-compact btn-danger", t("del"));
+  del.type = "button";
+  del.setAttribute("aria-label", t("delAria", { id: e.id }));
+  del.addEventListener("click", () => deleteEntry(e));
+  ops.appendChild(del);
+  row.appendChild(ops);
   return row;
 }
 
+/* 内联编辑:金额可以带符号,改完立刻重新拉流水 */
 function editEntryRow(e) {
-  const row = el("div", "row entry-row editing");
+  const wrap = el("div", "row entry-row editing");
   const form = el("form", "edit-form");
-  form.addEventListener("submit", (ev) => ev.preventDefault());
-
-  const amountField = el("div", "field");
-  const amountLabel = el("label", null, t("editAmount"));
-  amountLabel.htmlFor = "edit-amount";
-  const amount = el("input");
+  const amount = el("input", "");
   amount.id = "edit-amount";
   amount.type = "text";
+  amount.inputMode = "decimal";
   amount.value = (e.amount / 100).toFixed(2);
-  amountField.append(amountLabel, amount);
+  const amountField = el("div", "field");
+  amountField.appendChild(el("label", "", t("editAmount")));
+  amountField.querySelector("label").htmlFor = "edit-amount";
+  amountField.appendChild(amount);
+  const amountErr = el("p", "err");
+  amountErr.id = "edit-amountErr";
+  amountErr.setAttribute("role", "alert");
+  amountErr.hidden = true;
+  amount.setAttribute("aria-describedby", "edit-amountErr");
+  amountField.appendChild(amountErr);
+  form.appendChild(amountField);
 
-  const noteField = el("div", "field");
-  const noteLabel = el("label", null, t("editNote"));
-  noteLabel.htmlFor = "edit-note";
-  const note = el("input");
+  const note = el("input", "");
   note.id = "edit-note";
   note.type = "text";
   note.value = e.memo || "";
-  noteField.append(noteLabel, note);
+  const noteField = el("div", "field");
+  noteField.appendChild(el("label", "", t("editNote")));
+  noteField.querySelector("label").htmlFor = "edit-note";
+  noteField.appendChild(note);
+  form.appendChild(noteField);
 
   const save = el("button", "btn btn-primary btn-compact", t("save"));
   save.type = "submit";
   const cancel = el("button", "btn btn-compact", t("cancel"));
   cancel.type = "button";
   cancel.addEventListener("click", () => { editingEntry = null; renderEntries(); });
-  form.append(amountField, noteField, save, cancel);
-  form.addEventListener("submit", async () => {
-    const fen = parseAmountClient(amount.value, true);
-    if (fen === null || fen === 0) return;
-    save.disabled = true;
-    save.textContent = t("saving");
-    const res = await postJSON("/api/entry/edit", {
-      ledger_id: e.id, amount_fen: fen, note: note.value,
-    }, save, t("save"));
-    if (res) {
-      editingEntry = null;
-      toast(t("entryEdited", { id: e.id, amt: signedMoney(res.amount), net: money(res.net) }));
-      await Promise.all([loadDetail(detail.task.id), loadState()]);
-      render();
+  form.appendChild(save);
+  form.appendChild(cancel);
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const { fen, error } = amountInput(amount.value, true);
+    if (error) {
+      setFieldError(amount, amountErr, error);
+      amount.focus();
+      return;
     }
+    setFieldError(amount, amountErr, "");
+    const data = await postJSON("/api/entry/edit", { ledger_id: e.id, amount_fen: fen, note: note.value }, save, t("save"));
+    if (!data) return;
+    toast(t("entryEdited", { id: e.id, amt: signedMoney(data.amount), net: money(data.net) }));
+    editingEntry = null;
+    await Promise.all([loadDetail(detail.task.id), loadState()]);
+    render();
   });
-  row.append(form);
-  return row;
+
+  wrap.appendChild(form);
+  return wrap;
 }
 
 async function deleteEntry(e) {
   if (!window.confirm(t("confirmDeleteEntry", { id: e.id, amt: signedMoney(e.amount) }))) return;
-  const res = await postJSON("/api/entry/delete", { ledger_id: e.id }, null, "");
-  if (res) {
-    toast(t("entryDeleted", { id: e.id, net: money(res.net) }));
-    await Promise.all([loadDetail(detail.task.id), loadState()]);
-    render();
-  }
+  const data = await postJSON("/api/entry/delete", { ledger_id: e.id }, null, "");
+  if (!data) return;
+  toast(t("entryDeleted", { id: e.id, net: money(data.net) }));
+  await Promise.all([loadDetail(detail.task.id), loadState()]);
+  render();
 }
 
 async function deleteProject() {
-  const task = detail.task;
-  if (!window.confirm(t("confirmDeleteProject",
-    { id: task.id, title: task.title, amt: signedMoney(detail.net) }))) return;
-  const res = await postJSON("/api/project/delete", { task_id: task.id }, null, "");
-  if (res) {
-    toast(t("projectDeleted", { id: task.id }));
-    backToList();
-    await loadState();
+  const task = detail && detail.task;
+  if (!task) return;
+  if (!window.confirm(t("confirmDeleteProject", { id: task.id, title: task.title || "", amt: money(detail.net) }))) return;
+  const data = await postJSON("/api/project/delete", { task_id: task.id }, null, "");
+  if (!data) return;
+  toast(t("projectDeleted", { id: task.id }));
+  /* 删完回到它所属的账户;账户整个没了就退回「全部」(setScope 会兜底) */
+  await setScope(task.assignee ? acctScope(task.assignee) : "all");
+}
+
+/* ---------- 数据加载 ---------- */
+
+async function loadDetail(taskId) {
+  const r = await fetch("/api/project/" + taskId, { headers: { Accept: "application/json" } });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data.ok === false) throw new Error(data.error || "HTTP " + r.status);
+  detail = data;
+}
+
+async function loadState() {
+  try {
+    const r = await fetch("/api/state", { headers: { Accept: "application/json" } });
+    state = await r.json();
+    hideKeyError();
+    /* 选中的范围没了就退回「全部」:账户没了退 acct,项目没了退 task */
+    const kind = scopeKind(scope);
+    const alive = kind === "all"
+      ? true
+      : kind === "acct" ? !!findAccount(scopeAgent(scope)) : !!findTask(scopeTaskId(scope));
+    if (!alive) { scope = "all"; detail = null; localStorage.setItem(SCOPE_KEY, "all"); }
+    render();
+  } catch (e) {
+    showFatal(e);
   }
 }
 
-/* ---------- 新增一笔 ---------- */
+function showFatal(e) {
+  const panel = $("#panel");
+  if (!panel) return;
+  const banner = el("div", "banner-error");
+  banner.appendChild(el("span", "", t("loadFailed", { msg: e.message || String(e) })));
+  const retry = el("button", "btn btn-compact", t("retry"));
+  retry.type = "button";
+  retry.addEventListener("click", () => { banner.remove(); loadState(); });
+  banner.appendChild(retry);
+  panel.prepend(banner);
+}
 
-function parseAmountClient(raw, signed) {
-  const s = String(raw || "").trim().replace(/^[$¥]/, "").replace(/,/g, "");
-  if (!s) { toast(t("amountEmpty"), true); return null; }
-  if (!/^[+-]?\d+(\.\d{1,2})?$/.test(s)) { toast(t("amountInvalid"), true); return null; }
-  if (!signed && !/^\d+(\.\d{1,2})?$/.test(s)) { toast(t("amountPositiveOnly"), true); return null; }
+function render() {
+  if (!state) return;
+  renderRail();
+  renderScopeHead();
+  const kind = scopeKind(scope);
+  $("#scopeAll").hidden = kind !== "all";
+  $("#scopeAcct").hidden = kind !== "acct";
+  $("#scopeOne").hidden = kind !== "task";
+  if (kind === "all") {
+    renderRank();
+    renderLedger();
+  } else if (kind === "acct") {
+    renderAccount();
+  } else {
+    renderDetail();
+    renderEntries();
+  }
+  renderAudit();
+}
+
+/* ---------- 记账表单 ---------- */
+
+/* 金额输入校验:返回 { fen, error };error 是给用户看的提示语。
+   表单里内联显示在字段下面(见 setFieldError),不做 toast。 */
+function amountInput(raw, signed) {
+  const s = String(raw || "").replace(/[$¥]/g, "").replace(/,/g, "").trim();
+  if (!s) return { fen: null, error: t("amountEmpty") };
+  if (!/^[+-]?\d+(\.\d{1,2})?$/.test(s)) return { fen: null, error: t("amountInvalid") };
+  if (!signed && !/^\d+(\.\d{1,2})?$/.test(s)) return { fen: null, error: t("amountPositiveOnly") };
   const fen = Math.round(parseFloat(s) * 100);
-  if (fen === 0) { toast(t("amountZero"), true); return null; }
-  return fen;
+  if (fen === 0) return { fen: null, error: t("amountZero") };
+  return { fen, error: "" };
+}
+
+/* 内联字段错误:aria-invalid + aria-describedby,错误文本用 role="alert" 播报 */
+function setFieldError(input, errEl, message) {
+  if (!errEl) return;
+  if (message) {
+    errEl.textContent = message;
+    errEl.hidden = false;
+    input.setAttribute("aria-invalid", "true");
+  } else {
+    errEl.textContent = "";
+    errEl.hidden = true;
+    input.removeAttribute("aria-invalid");
+  }
 }
 
 function setupEntryForm() {
+  const amount = $("#e-amount");
+  const amountErr = $("#e-amountErr");
+  const note = $("#e-note");
+  const btnCredit = $("#btnCredit");
+  const btnFine = $("#btnFine");
+  const msg = $("#entryMsg");
+
   const save = async (sign) => {
-    const amountField = $("#e-amount");
-    const fen = parseAmountClient(amountField.value, false);
-    if (fen === null) return;
-    const btn = sign > 0 ? $("#btnCredit") : $("#btnFine");
+    const { fen, error } = amountInput(amount.value, false);
+    if (error) {
+      setFieldError(amount, amountErr, error);
+      amount.focus();
+      return;
+    }
+    setFieldError(amount, amountErr, "");
+    const btn = sign > 0 ? btnCredit : btnFine;
     const label = btn.textContent;
     btn.setAttribute("aria-busy", "true");
     btn.textContent = t("saving");
-    const res = await postJSON("/api/settle", {
+    msg.textContent = "";
+
+    const data = await postJSON("/api/settle", {
       task_id: Number($("#entryForm").dataset.taskId),
       amount_fen: sign * fen,
-      note: $("#e-note").value,
+      note: note.value,
     }, btn, label);
-    if (res) {
-      toast(t("entrySaved", { id: res.ledger_id, amt: signedMoney(res.amount), net: money(res.net) }));
-      $("#e-amount").value = "";
-      $("#e-note").value = "";
-      await Promise.all([loadDetail(res.task_id), loadState()]);
-      render();
-    }
+    if (!data) return;
+
+    msg.textContent = t("entrySaved", { id: data.ledger_id, amt: signedMoney(data.amount), net: money(data.net) });
+    amount.value = "";
+    note.value = "";
+    await Promise.all([loadDetail(Number(data.task_id)), loadState()]);
+    render();
   };
-  $("#btnCredit").addEventListener("click", () => save(+1));
-  $("#btnFine").addEventListener("click", () => save(-1));
+
+  btnCredit.addEventListener("click", () => save(+1));
+  btnFine.addEventListener("click", () => save(-1));
+  /* 用户重新输入时立刻撤掉内联错误,别让旧提示挂在屏幕上 */
+  amount.addEventListener("input", () => { if (!amountErr.hidden) setFieldError(amount, amountErr, ""); });
 }
 
-/* ---------- Tab 切换 / 语言 / 密钥 / 轮询 ---------- */
+/* ---------- 外观 / 语言 ---------- */
 
 function applyTheme() {
   document.documentElement.dataset.theme = theme;
@@ -873,76 +1117,76 @@ function setupTheme() {
   $("#themeBtn").addEventListener("click", () => setTheme(theme === "dark" ? "light" : "dark"));
 }
 
-function setupTabs() {
-  $("#tabBtnBoard").addEventListener("click", () => { tab = "board"; render(); });
-  $("#tabBtnDesk").addEventListener("click", () => { tab = "desk"; render(); });
-}
-
 function setupLang() {
   $("#langBtn").addEventListener("click", () => {
     lang = lang === "en" ? "zh" : "en";
     localStorage.setItem("aimoney_lang", lang);
     applyLang();
+    railSig = "";                 /* 换语言后 rail 的文案要重建 */
     render();
   });
 }
 
-function getKey() {
-  return $("#adminKey").value.trim() || liveKey;
-}
+/* ---------- 雇主密钥与设置 ---------- */
 
-/* ---------- 设置弹窗:密钥只留在本机 ---------- */
+function getKey() {
+  const field = $("#adminKey");
+  return (field && field.value.trim()) || liveKey;
+}
 
 function openSettings() {
   const dlg = $("#settingsDialog");
-  if (dlg && !dlg.open) dlg.showModal();
   $("#settingsBtn").setAttribute("aria-expanded", "true");
+  dlg.showModal();
 }
 
 function closeSettings() {
-  const dlg = $("#settingsDialog");
-  if (dlg && dlg.open) dlg.close();
   $("#settingsBtn").setAttribute("aria-expanded", "false");
+  $("#settingsDialog").close();
 }
 
 function syncThemeSeg() {
-  $("#themeDark").setAttribute("aria-checked", theme === "dark" ? "true" : "false");
-  $("#themeLight").setAttribute("aria-checked", theme === "light" ? "true" : "false");
+  const dark = $("#themeDark");
+  const light = $("#themeLight");
+  if (dark) dark.setAttribute("aria-checked", theme === "dark" ? "true" : "false");
+  if (light) light.setAttribute("aria-checked", theme === "light" ? "true" : "false");
 }
 
 function setupSettings() {
   const dlg = $("#settingsDialog");
   $("#settingsBtn").addEventListener("click", () => {
-    if (dlg && dlg.open) closeSettings();
+    if (dlg.open) closeSettings();
     else openSettings();
   });
   $("#settingsClose").addEventListener("click", closeSettings);
-  /* Esc / 原生 close 事件也要把 aria-expanded 落回 false */
-  if (dlg) dlg.addEventListener("close", () => $("#settingsBtn").setAttribute("aria-expanded", "false"));
+  dlg.addEventListener("close", () => $("#settingsBtn").setAttribute("aria-expanded", "false"));
   $("#themeDark").addEventListener("click", () => setTheme("dark"));
   $("#themeLight").addEventListener("click", () => setTheme("light"));
 }
 
 function hideKeyError() {
-  $("#keyHint").hidden = true;
+  const hint = $("#keyHint");
+  if (!hint) return;
+  hint.hidden = true;
   $("#adminKey").setAttribute("aria-invalid", "false");
 }
 
+/* 输入框藏在弹窗里:报密钥问题时必须先把弹窗打开,否则焦点落进看不见的地方 */
 function showKeyError(msg) {
-  /* 输入框在弹窗里:先打开弹窗再报错,否则焦点会落进看不见的地方 */
   openSettings();
+  const key = $("#adminKey");
   const hint = $("#keyHint");
-  hint.textContent = t("keyNeeded") + " " + (msg || t("keyMismatch")) + t("keyHow");
+  hint.textContent = t("keyNeeded") + " " + (msg || t("keyMismatch")) + " " + t("keyHow");
   hint.hidden = false;
-  $("#adminKey").setAttribute("aria-invalid", "true");
-  $("#adminKey").focus();
+  key.setAttribute("aria-invalid", "true");
+  key.focus();
 }
 
 async function postJSON(url, body, btn, originalLabel) {
   const key = getKey();
   if (!key) {
     showKeyError("");
-    if (btn) resetBtn(btn, originalLabel);
+    resetBtn(btn, originalLabel);
     return null;
   }
   try {
@@ -956,8 +1200,8 @@ async function postJSON(url, body, btn, originalLabel) {
       showKeyError(data.error || t("keyMismatch"));
       return null;
     }
-    if (!r.ok) {
-      toast((data.error || "HTTP " + r.status), true);
+    if (!r.ok || data.ok === false) {
+      toast(data.error || t("fatalError", { msg: "HTTP " + r.status }), true);
       return null;
     }
     return data;
@@ -965,99 +1209,103 @@ async function postJSON(url, body, btn, originalLabel) {
     toast(t("fatalError", { msg: e.message }), true);
     return null;
   } finally {
-    if (btn) resetBtn(btn, originalLabel);
+    resetBtn(btn, originalLabel);
   }
 }
 
 function resetBtn(btn, label) {
+  if (!btn) return;
   btn.removeAttribute("aria-busy");
-  btn.textContent = label;
+  if (label) btn.textContent = label;
 }
 
 function setupKey() {
-  const input = $("#adminKey");
+  const saved = localStorage.getItem(KEY_STORE) || "";
   remembered = localStorage.getItem(KEY_REMEMBER) === "1";
-  const saved = localStorage.getItem(KEY_STORE);
-  /* 没勾「记住」就什么都不读:上次勾过但这次想临时换 key 时,不该被旧值污染 */
-  if (saved && remembered) {
-    liveKey = saved;
-    input.value = saved;
-  } else {
-    liveKey = "";
-    remembered = false;
-  }
+  liveKey = saved && remembered ? saved : "";
   $("#rememberKey").checked = remembered;
+  $("#adminKey").value = liveKey;
+  syncSettingsBtn();
 
   $("#rememberKey").addEventListener("change", (ev) => {
     remembered = ev.target.checked;
     localStorage.setItem(KEY_REMEMBER, remembered ? "1" : "0");
-    const v = input.value.trim();
-    if (remembered && v) localStorage.setItem(KEY_STORE, v);
-    else localStorage.removeItem(KEY_STORE);
+    if (!remembered) localStorage.removeItem(KEY_STORE);
+    else if (liveKey) localStorage.setItem(KEY_STORE, liveKey);
     syncSettingsBtn();
   });
 
   $("#saveKey").addEventListener("click", () => {
-    const v = input.value.trim();
-    if (!v) { showKeyError(""); return; }
+    const v = $("#adminKey").value.trim();
+    if (!v) { toast(t("keyNeeded"), true); return; }
     liveKey = v;
-    hideKeyError();
-    if (remembered) {
+    if ($("#rememberKey").checked) {
       localStorage.setItem(KEY_STORE, v);
+      localStorage.setItem(KEY_REMEMBER, "1");
+      remembered = true;
       toast(t("keySaved"));
     } else {
       localStorage.removeItem(KEY_STORE);
+      remembered = false;
       toast(t("keyInMemory"));
     }
+    hideKeyError();
     syncSettingsBtn();
   });
 
   $("#forgetKey").addEventListener("click", () => {
     liveKey = "";
+    remembered = false;
     localStorage.removeItem(KEY_STORE);
-    input.value = "";
-    hideKeyError();
+    localStorage.setItem(KEY_REMEMBER, "0");
+    $("#rememberKey").checked = false;
+    $("#adminKey").value = "";
     toast(t("keyCleared"));
     syncSettingsBtn();
   });
 }
 
+/* ---------- 提示条 ---------- */
+
 let toastTimer = null;
 function toast(msg, isErr) {
-  const t = $("#toast");
-  t.textContent = msg;
-  t.classList.toggle("err", !!isErr);
-  t.classList.add("show");
+  const box = $("#toast");
+  box.textContent = msg;
+  box.classList.toggle("is-err", !!isErr);
+  box.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), 4000);
+  toastTimer = setTimeout(() => box.classList.remove("show"), 4200);
 }
 
-function setupPager() {
-  $("#prevPage").addEventListener("click", () => { taskPage -= 1; renderDesk(); });
-  $("#nextPage").addEventListener("click", () => { taskPage += 1; renderDesk(); });
-  $("#backToList").addEventListener("click", backToList);
-  $("#delProject").addEventListener("click", deleteProject);
+/* ---------- 事件与轮询 ---------- */
+
+function setupRail() {
+  $("#rail").addEventListener("click", (ev) => {
+    const row = ev.target.closest(".rail-row");
+    if (!row) return;
+    setScope(row.dataset.scope || "all");
+  });
+  $("#rail").addEventListener("keydown", railKeyboard);
+  /* 左栏只有账户行一种可点的东西:行内不再有搜索框和排序段,所以这里不再挂那些监听 */
 }
 
 function setupPolling() {
-  timer = setInterval(() => { if (!document.hidden) loadState(); }, 8000);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) loadState();
-  });
+  if (timer) clearInterval(timer);
+  timer = setInterval(() => {
+    if (document.hidden) return;
+    loadState();
+  }, 8000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) loadState(); });
 }
 
-function setupFilter() {
-  $("#accountFilter").addEventListener("change", (ev) => setAccountFilter(ev.target.value));
-}
+/* ---------- 启动 ---------- */
 
-setupTabs();
-setupTheme();
-setupSettings();
-setupLang();
-setupKey();
-setupEntryForm();
-setupPager();
-setupFilter();
-setupPolling();
 applyLang();
+setupRail();
+setupEntryForm();
+setupTheme();
+setupLang();
+setupSettings();
+setupKey();
+setupPolling();
 loadState();

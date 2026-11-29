@@ -72,8 +72,10 @@ class WebuiTest(unittest.TestCase):
     def test_index_page(self):
         status, body = self.get("/")
         self.assertEqual(status, 200)
-        self.assertIn("AI wallet".encode(), body)   # 默认英文版,可切中文
-        self.assertIn(b'lang="en"', body)
+        self.assertIn(b'lang="en"', body)                    # 默认英文版,可切中文
+        self.assertIn("AI accounts".encode(), body)          # 左栏标题:只列 AI 账户
+        self.assertIn(b'id="railAll"', body)                 # 聚合行
+        self.assertIn(b'id="scopeAcct"', body)               # 单账户视图(默认 hidden)
 
     def test_state_api_readonly(self):
         status, body = self.get("/api/state")

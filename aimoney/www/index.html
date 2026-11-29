@@ -12,16 +12,6 @@
 <header class="topbar">
   <div class="wrap topbar-inner">
     <div class="brand">aimoney<span class="tag" data-i18n="brandTag">AI work wallet</span></div>
-    <nav class="tabs" role="tablist" aria-label="Tabs">
-      <button id="tabBtnBoard" class="tab" role="tab" aria-selected="true" data-i18n="tabBoard">Board</button>
-      <button id="tabBtnDesk" class="tab" role="tab" aria-selected="false" data-i18n="tabDesk">Desk</button>
-    </nav>
-    <div class="filterbox">
-      <label for="accountFilter" data-i18n="filterLabel">Account</label>
-      <select id="accountFilter" data-i18n-aria="filterAria" aria-label="Filter by account">
-        <option value="">All accounts</option>
-      </select>
-    </div>
     <div class="tbar-actions">
       <button id="themeBtn" class="icon-btn" type="button" aria-label="Switch to dark theme">
         <svg class="ico ico-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
@@ -55,94 +45,108 @@
   </div>
 </header>
 
-<main class="wrap">
+<div class="wrap shell">
 
-  <!-- ============ Tab 1:Board ============ -->
-  <div id="tabBoard">
-    <section class="hero" aria-labelledby="walletTitle">
-      <h1 id="walletTitle" data-i18n="walletTitle">AI wallet</h1>
-      <p class="lede" data-i18n="walletLede">The cyber worker's purse: do well and it's +, mess up and it's −. The balance can go negative.</p>
-      <div id="walletGrid" class="wallet-grid"></div>
+  <!-- ============ 左栏:AI 账户列表(最近有活的在前),只列账户本身 ============ -->
+  <nav class="rail" id="rail" aria-labelledby="railTitle">
+    <div class="rail-head">
+      <h2 id="railTitle" class="rail-title" data-i18n="railTitle">AI accounts</h2>
+      <span class="rail-count" id="railCount"></span>
+    </div>
+
+    <div class="rail-scroll" id="railScroll">
+      <button id="railAll" class="rail-row rail-all" type="button" aria-current="true">
+        <span class="rail-all-label" data-i18n="railAll">All accounts</span>
+        <span class="rail-all-net" id="railAllNet">$0.00</span>
+        <span class="rail-all-sub" id="railAllSub"></span>
+      </button>
+      <div id="railList" class="rail-rows" role="list"></div>
+    </div>
+  </nav>
+
+  <!-- ============ 右栏:按选中账户切换核算范围 ============ -->
+  <main class="panel" id="panel">
+
+    <section class="scope-head" aria-labelledby="scopeTitle">
+      <p class="scope-kicker" id="scopeKicker"></p>
+      <h1 id="scopeTitle">Everything</h1>
+      <p class="scope-lede" id="scopeLede"></p>
+      <div class="split-bar" id="splitBar" role="group"></div>
+      <p class="split-note" id="splitNote"></p>
     </section>
 
-    <section class="section" aria-labelledby="rankTitle">
-      <h2 id="rankTitle" data-i18n="rankTitle">Earnings board</h2>
-      <p class="count" id="catSummary"></p>
-      <div id="earnList" class="rows board-list" aria-label="Top earners"></div>
-      <div id="loseList" class="rows board-list" aria-label="Money losers"></div>
-    </section>
-
-    <section class="section" aria-labelledby="ledgerTitle">
-      <div class="section-head">
-        <h2 id="ledgerTitle" data-i18n="ledgerTitle">Ledger</h2>
-        <span class="count" id="ledgerCount" data-i18n="ledgerCount">last 30 entries</span>
-      </div>
-      <div id="ledgerList" class="rows ledger" aria-live="polite"></div>
-    </section>
-  </div>
-
-  <!-- ============ Tab 2:Desk ============ -->
-  <div id="tabDesk" hidden>
-    <section class="hero" aria-labelledby="deskTitle">
-      <h1 id="deskTitle" data-i18n="deskTitle">Accounts desk</h1>
-      <p class="lede" data-i18n="deskLede">Every project is an account: registered with a quoted price at start, entries stack on top, net = Σ entries. Click a project to record.</p>
-    </section>
-
-    <section class="section" id="accountsSection" aria-labelledby="accountsTitle">
-      <div class="section-head">
-        <h2 id="accountsTitle" data-i18n="accountsTitle">Accounts</h2>
-        <span class="count" id="accountsCount"></span>
-      </div>
-      <div id="accountGrid" class="wallet-grid"></div>
-    </section>
-
-    <section class="section" aria-labelledby="projectListTitle">
-      <div id="deskList">
+    <!-- 全部:AI 钱包 + 收益榜 + 流水 -->
+    <div id="scopeAll">
+      <section class="section" aria-labelledby="rankTitle">
         <div class="section-head">
-          <h2 id="projectListTitle" data-i18n="projectList">Projects</h2>
-          <span class="count" id="taskCount"></span>
+          <h2 id="rankTitle" data-i18n="rankTitle">Earnings board</h2>
+          <span class="count" id="catSummary"></span>
         </div>
-        <div id="taskList" class="rows project-list" aria-live="polite"></div>
-        <div class="pager">
-          <button id="prevPage" class="btn btn-compact" type="button" data-i18n="prevPage">Prev</button>
-          <span class="count" id="pageInfo"></span>
-          <button id="nextPage" class="btn btn-compact" type="button" data-i18n="nextPage">Next</button>
-        </div>
-      </div>
+        <div id="earnList" class="rows board-list" aria-label="Top earners"></div>
+        <div id="loseList" class="rows board-list" aria-label="Money losers"></div>
+      </section>
 
-      <div id="projectDetail" hidden>
-        <button id="backToList" class="btn btn-compact" type="button" data-i18n="backToList">← Back to projects</button>
-        <div id="detailHead"></div>
-        <h2 data-i18n="entryHistory">Entry history</h2>
+      <section class="section" aria-labelledby="ledgerTitle">
+        <div class="section-head">
+          <h2 id="ledgerTitle" data-i18n="ledgerTitle">Ledger</h2>
+          <span class="count" id="ledgerCount" data-i18n="ledgerCount">last 30 entries</span>
+        </div>
+        <div id="ledgerList" class="rows ledger" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <!-- 单个 AI 账户:它名下的项目列表(项目名只出现在这里,左栏不显示) -->
+    <div id="scopeAcct" hidden>
+      <section class="section" aria-labelledby="acctProjectsTitle">
+        <div class="section-head">
+          <h2 id="acctProjectsTitle" data-i18n="acctProjects">Projects under this account</h2>
+          <span class="count" id="acctProjectCount"></span>
+        </div>
+        <div id="acctProjectRows" class="rows acct-projects" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <!-- 单个项目账户:流水 + 记账表单 + 危险区 -->
+    <div id="scopeOne" hidden>
+      <div id="detailHead"></div>
+
+      <section class="section" aria-labelledby="entryHistoryTitle">
+        <div class="section-head">
+          <h2 id="entryHistoryTitle" data-i18n="entryHistory">Entry history</h2>
+          <span class="count" id="entryCount"></span>
+        </div>
         <div id="entryRows" class="rows ledger" aria-live="polite"></div>
-        <h2 data-i18n="newEntry">New entry</h2>
-        <form id="entryForm" novalidate>
-          <div class="form-grid">
-            <div class="field">
-              <label for="e-amount" data-i18n="entryAmount">Amount ($, unsigned)</label>
-              <input id="e-amount" type="text" inputmode="decimal" placeholder="e.g. 1200 or 300.50" data-i18n-ph="entryAmountPh">
-              <p class="err" id="e-amountErr" hidden></p>
-            </div>
-            <div class="field wide">
-              <label for="e-note" data-i18n="entryNote">Employer note</label>
-              <input id="e-note" type="text" placeholder="e.g. Great work, +$300 bonus / crashed in prod, fined" data-i18n-ph="entryNotePh">
-            </div>
-          </div>
-          <div class="form-foot">
-            <button type="button" class="btn btn-primary" id="btnCredit" data-i18n="btnCredit">Record +</button>
-            <button type="button" class="btn btn-danger" id="btnFine" data-i18n="btnFine">Fine −</button>
-            <span class="count" id="entryMsg" role="status"></span>
-          </div>
-        </form>
-        <div class="danger-zone">
-          <button id="delProject" class="btn btn-danger" type="button" data-i18n="delProject">Delete project</button>
-          <span class="count" data-i18n="delHint">clears entries and pay stubs together, balance is rolled back</span>
-        </div>
-      </div>
-    </section>
-  </div>
+      </section>
 
-</main>
+      <h2 data-i18n="newEntry">New entry</h2>
+      <form id="entryForm" novalidate>
+        <div class="form-grid">
+          <div class="field">
+            <label for="e-amount" data-i18n="entryAmount">Amount ($, unsigned)</label>
+            <input id="e-amount" type="text" inputmode="decimal" placeholder="e.g. 1200 or 300.50"
+              aria-describedby="e-amountErr" data-i18n-ph="entryAmountPh">
+            <p class="err" id="e-amountErr" role="alert" hidden></p>
+          </div>
+          <div class="field wide">
+            <label for="e-note" data-i18n="entryNote">Employer note</label>
+            <input id="e-note" type="text" placeholder="e.g. Great work, +$300 bonus / crashed in prod, fined" data-i18n-ph="entryNotePh">
+          </div>
+        </div>
+        <div class="form-foot">
+          <button type="button" class="btn btn-primary" id="btnCredit" data-i18n="btnCredit">Record +</button>
+          <button type="button" class="btn btn-danger" id="btnFine" data-i18n="btnFine">Fine −</button>
+          <span class="count" id="entryMsg" role="status"></span>
+        </div>
+      </form>
+
+      <div class="danger-zone">
+        <button id="delProject" class="btn btn-danger" type="button" data-i18n="delProject">Delete project</button>
+        <span class="count" data-i18n="delHint">clears entries and pay stubs together, balance is rolled back</span>
+      </div>
+    </div>
+
+  </main>
+</div>
 
 <footer>
   <div class="wrap">
