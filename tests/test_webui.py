@@ -1,4 +1,5 @@
-"""webui 冒烟:静态页 + 只读 API + 密钥保护的记账操作。"""
+"""webui 冒烟:静态页 + 只读 API + 密钥保护的记账操作 + 安全边界。"""
+import http.client
 import json
 import os
 import sys
@@ -51,6 +52,20 @@ class WebuiTest(unittest.TestCase):
     def get(self, path):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as r:
             return r.status, r.read()
+
+    def get_with_headers(self, path):
+        """返回 (status, body, headers),用于断言安全响应头。"""
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as r:
+            return r.status, r.read(), r.headers
+
+    def raw_get(self, raw_path):
+        """用 http.client 发原始请求路径(不规范化),测路径穿越用。"""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port)
+        conn.request("GET", raw_path)
+        resp = conn.getresponse()
+        body = resp.read()
+        conn.close()
+        return resp.status, body
 
     def post(self, path, body, key="__default__"):
         """key 默认带正确密钥;key=None 不带密钥头;显式字符串用指定值。"""
@@ -123,6 +138,48 @@ class WebuiTest(unittest.TestCase):
         m.start_work("coder-9", "另一个活", 10000)
         status, data = self.post("/api/settle", {"task_id": 2, "amount_fen": 0})
         self.assertEqual(status, 400)
+
+    def test_security_headers_present(self):
+        """静态页与 API 都带安全头:CSP / 拒 iframe / 拒 MIME 嗅探。"""
+        status, body, headers = self.get_with_headers("/api/state")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(headers.get("X-Frame-Options"), "DENY")
+        csp = headers.get("Content-Security-Policy")
+        self.assertIsNotNone(csp)
+        self.assertIn("default-src 'self'", csp)
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertIn("connect-src 'self'", csp)
+        # 静态页同样带 CSP
+        status, body, headers = self.get_with_headers("/")
+        self.assertIn("frame-ancestors 'none'", headers.get("Content-Security-Policy") or "")
+
+    def test_settle_non_int_amount_rejected(self):
+        """webui 不再 int() 截断:float/bool/字符串/超界金额一律 400。"""
+        for bad in (1.5, 500.0, True, "500", 2**63):
+            status, data = self.post("/api/settle", {"task_id": 1, "amount_fen": bad})
+            self.assertEqual(status, 400, f"amount_fen={bad!r} 应被拒")
+
+    def test_path_traversal_blocked(self):
+        """原始请求路径里的 ../ 不能越过 www/ 根目录。"""
+        for bad in ("/../admin.key", "/../../etc/passwd", "/www/../admin.key",
+                    "/../data/aiwallet.db"):
+            status, _ = self.raw_get(bad)
+            self.assertEqual(status, 404, f"{bad} 必须 404")
+
+    def test_body_size_limit(self):
+        """超过 MAX_BODY 的请求体直接 413,不读进内存、不碰业务层。"""
+        big = json.dumps({"task_id": 1, "note": "x" * 200_000}).encode()
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/settle", data=big,
+            headers={"Content-Type": "application/json",
+                     "X-Admin-Key": self.key}, method="POST")
+        try:
+            with urllib.request.urlopen(req) as r:
+                self.fail("超大请求体不该返回 2xx")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 413)
+            self.assertIn("过大", e.read().decode())
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ const I18N = {
     keyMissing: "No key yet — open Settings",
     keyNeeded: "This action needs the employer key.",
     keyMismatch: "Key mismatch.",
+    keyWarn: "Heads up: the key is stored in plain text in this browser's local storage — anyone with access to this browser can read it. Don't do this on a shared machine.",
     keyHow: " Grab it from data/admin.key, paste it in Settings, then hit “Save key”.",
     appearanceTitle: "Appearance",
     themeDarkBtn: "Dark",
@@ -153,6 +154,7 @@ const I18N = {
     keyMissing: "还没填密钥——打开设置",
     keyNeeded: "这个操作需要雇主密钥。",
     keyMismatch: "密钥不匹配。",
+    keyWarn: "提醒:密钥将以明文存进本浏览器的本地存储,能访问这个浏览器的人都能读到它。别在共用机器上这么干。",
     keyHow: "去项目 data/admin.key 里取值,打开「设置」粘贴后点「保存密钥」。",
     appearanceTitle: "外观",
     themeDarkBtn: "暗色",
@@ -1232,6 +1234,7 @@ function setupKey() {
     localStorage.setItem(KEY_REMEMBER, remembered ? "1" : "0");
     if (!remembered) localStorage.removeItem(KEY_STORE);
     else if (liveKey) localStorage.setItem(KEY_STORE, liveKey);
+    if (remembered) toast(t("keyWarn"));
     syncSettingsBtn();
   });
 
@@ -1243,7 +1246,7 @@ function setupKey() {
       localStorage.setItem(KEY_STORE, v);
       localStorage.setItem(KEY_REMEMBER, "1");
       remembered = true;
-      toast(t("keySaved"));
+      toast(t("keySaved") + " · " + t("keyWarn"));
     } else {
       localStorage.removeItem(KEY_STORE);
       remembered = false;

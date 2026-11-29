@@ -1,11 +1,21 @@
-"""SQLite 存储层:钱包 / 任务 / 流水 / 结算单。
+"""SQLite 存储层:钱包 / 任务 / 流水 / 结算单 + 账本 HMAC 封条。
 
 金额一律用整数「分」存储,杜绝浮点误差;默认库文件在项目 data/ 目录,
 可用环境变量 AIMONEY_DB 覆盖。
+
+账本封条(tamper-evident):每次流水变动后,把全部流水按 id 序 canonical
+序列化,HMAC-SHA256(封条密钥) 存进 meta 表。封条密钥在 data/ledger.key
+(AIMONEY_LEDGER_KEY 可覆盖),缺失时自动生成并 chmod 600。它不授予任何
+权限——但只拿到库文件的人改流水后封条必然对不上,audit 能立刻看出。
+把数据库挪到别处时,记得连 ledger.key 一起挪,否则 audit 会报封条不符。
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import os
+import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -14,6 +24,11 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 DEFAULT_DB = DATA_DIR / "aiwallet.db"
+
+LEDGER_SEAL_KEY = "ledger_seal"
+LEDGER_SEAL_ENV = "AIMONEY_LEDGER_KEY"
+LEDGER_SEAL_FIELDS = ("id", "ts", "agent", "amount", "kind", "task_id",
+                      "verdict", "reviewer", "memo")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS wallets (
@@ -73,6 +88,11 @@ CREATE TABLE IF NOT EXISTS settlements (
     ledger_id    INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_settlements_agent ON settlements(agent, read);
+
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -97,6 +117,7 @@ class Store:
             os.chmod(self.path.parent, 0o700)  # 尽力而为的目录降权
         except OSError:
             pass
+        self._seal_key_cache: str | None = None
         with self._connect() as conn:
             conn.executescript(SCHEMA)
             # 旧库迁移:tasks 补 category 列(CREATE IF NOT EXISTS 不会改老表)
@@ -125,6 +146,20 @@ class Store:
                     conn.execute(
                         "UPDATE settlements SET ledger_id=? WHERE id=?",
                         (led[idx]["id"], srow["id"]))
+            # 首次封存:老库补封条基线(此后的任何改动都会被 audit 看出)
+            if conn.execute(
+                    "SELECT 1 FROM meta WHERE key=?", (LEDGER_SEAL_KEY,)).fetchone() is None:
+                self.seal(conn)
+        self._protect_files()  # 已有封条的老库也要收紧文件权限
+
+    def _protect_files(self) -> None:
+        """库文件及 WAL/SHM 收紧到 0600(尽力而为)。"""
+        for f in (self.path, Path(str(self.path) + "-wal"),
+                  Path(str(self.path) + "-shm")):
+            try:
+                os.chmod(f, 0o600)
+            except OSError:
+                pass
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=15)
@@ -162,3 +197,53 @@ class Store:
     def q1(self, sql: str, args: tuple = ()) -> sqlite3.Row | None:
         rows = self.q(sql, args)
         return rows[0] if rows else None
+
+    # ---------- 账本封条 ----------
+
+    def _ledger_key(self) -> str:
+        if self._seal_key_cache:
+            return self._seal_key_cache
+        env = os.environ.get(LEDGER_SEAL_ENV)
+        if env:
+            self._seal_key_cache = env.strip()
+            return self._seal_key_cache
+        kf = self.path.parent / "ledger.key"
+        if kf.exists():
+            self._seal_key_cache = kf.read_text(encoding="utf-8").strip()
+        else:
+            self._seal_key_cache = secrets.token_hex(32)
+            kf.write_text(self._seal_key_cache + "\n", encoding="utf-8")
+            try:
+                os.chmod(kf, 0o600)
+            except OSError:
+                pass
+        return self._seal_key_cache
+
+    def ledger_digest(self, conn: sqlite3.Connection) -> str:
+        """当前全部流水(按 id 序)的 HMAC-SHA256 封条摘要。"""
+        rows = conn.execute(
+            "SELECT id, ts, agent, amount, kind, task_id, verdict, reviewer, memo"
+            " FROM ledger ORDER BY id").fetchall()
+        canon = json.dumps([{f: row[f] for f in LEDGER_SEAL_FIELDS} for row in rows],
+                           separators=(",", ":"), sort_keys=True)
+        return hmac.new(self._ledger_key().encode("utf-8"),
+                        canon.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def seal(self, conn: sqlite3.Connection) -> str:
+        """重算并落盘封条;每个改流水的事务末尾必须调一次。"""
+        digest = self.ledger_digest(conn)
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES(?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (LEDGER_SEAL_KEY, digest))
+        self._protect_files()
+        return digest
+
+    def verify_seal(self) -> bool:
+        """封条是否完好(独立读连接重算比对)。"""
+        with self.read() as conn:
+            stored = conn.execute(
+                "SELECT value FROM meta WHERE key=?", (LEDGER_SEAL_KEY,)).fetchone()
+            if stored is None:
+                return False
+            return hmac.compare_digest(stored["value"], self.ledger_digest(conn))

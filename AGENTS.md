@@ -27,15 +27,14 @@ security.py  雇主密钥(AIMONEY_ADMIN_KEY 或 data/admin.key)
 errors.py / money.py  公共基础(避免循环导入,别把 CoreError 挪回 core)
 ```
 
-- **防自发自付是硬边界**:AI 侧(cli/MCP)不允许出现任何资金操作;`settle/post/adjust/claim` 不许进 MCP 工具列表;每笔资金变动必挂 task_id + verdict(+/−) + reviewer;`ledger` 只追加、永不 UPDATE/DELETE;`aimoney audit` 必须保持能查出篡改
+- **防自发自付是硬边界**:AI 侧(cli/MCP)不允许出现任何资金操作;`settle/adjust/entry-edit/entry-del/project-del` 不许进 MCP 工具列表;每笔资金变动必挂 task_id + verdict(+/−) + reviewer;核算时往 `ledger` 追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水;每次流水变动后必须调 `store.seal(conn)` 重算账本封条(HMAC-SHA256,密钥在 `data/ledger.key`);`aimoney audit` 必须保持能查出篡改(从流水重算钱包 + 校验封条)
 - 循环导入曾踩过坑:`fmt`/`parse_money` 放 `money.py`,`CoreError` 放 `errors.py`,谁都不准反向 import
 - `mcp_server.py` 顶部有"直接以脚本运行"的 bootstrap(sys.path 兜底),测试用 `cwd=/` 验证过,别删
 
 ## 常用命令
 
 ```bash
-python3 -m unittest discover -s tests   # 45 个测试,改动后必须全绿
-bash examples/demo.sh                   # 端到端演示(独立 data/demo.db + 密钥 demo-key,不碰真实钱包)
+python3 -m unittest discover -s tests   # 67 个测试,改动后必须全绿
 ./serve.sh start|stop|restart|status|logs   # 服务管理,默认端口 17788
 ./serve.sh agents                       # 把 MCP 注册进 ZCode/OpenCode + systemd 服务
 node scripts/forge.mjs <www目录>        # 改 www/ 前端后跑 design-forge 检查器(需 fail 0)
@@ -44,7 +43,7 @@ node scripts/forge.mjs <www目录>        # 改 www/ 前端后跑 design-forge �
 ## 已知坑
 
 - **端口 7788 与本机 bili-context 冲突**,固定用 17788;临时调试实例用 18888 等高位端口
-- 起 `serve` 时不带 `AIMONEY_ADMIN_KEY` 会回退读 `data/admin.key`(随机);用 demo-key 访问会 401——这不是 bug,是防作弊机制
+- 起 `serve` 时不带 `AIMONEY_ADMIN_KEY` 会回退读 `data/admin.key`(不存在则随机生成一把);用错密钥访问会 401——这不是 bug,是防作弊机制
 - `data/serve.pid` 是"PID 端口"格式;`./serve.sh` 检测到 systemd 托管(`aimoney.service`,用户级)会自动转交 systemctl,别绕过它双开实例
 - 前端 `www/app.js` 用 DOM `textContent` 构建(防 XSS),所有颜色走 `www/forge-tokens.css` + `app.css :root` token,禁止字面色值/新字体;UI 改动过 design-forge Floor 红线
 - 结算单文本(`paystub.render_settlement`)生成后存库原样发放,渲染函数签名改动会影响历史记录展示

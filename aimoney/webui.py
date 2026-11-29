@@ -2,8 +2,9 @@
 
 - 静态页在 aimoney/www/,只用 Python 标准库托管,零依赖。
 - 绑定 127.0.0.1;GET /api/state 只读无需密钥,所有资金操作
-  (review/post)必须带 X-Admin-Key 并校验 —— 浏览器页面要先用
-  「记住密钥」保存 data/admin.key 的值。
+  (settle / entry edit / delete)必须带 X-Admin-Key 并校验 —— 浏览器页面
+  要先用「记住密钥」保存 data/admin.key 的值。
+- 未知路由先 404 再谈密钥(不给密钥探测留 oracle);请求体有大小上限。
 """
 from __future__ import annotations
 
@@ -20,6 +21,12 @@ CONTENT_TYPES = {".html": "text/html; charset=utf-8",
                  ".css": "text/css; charset=utf-8",
                  ".js": "text/javascript; charset=utf-8",
                  ".svg": "image/svg+xml"}
+MAX_BODY = 64 * 1024  # 请求体上限:记账请求实际 <2KB,64KB 足够宽裕
+
+# 前端无第三方资源、无内联脚本/样式,CSP 可以收紧到只允许同源。
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; "
+       "img-src 'self' data:; connect-src 'self'; font-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
 
 def state_payload(m: AImoney) -> dict:
@@ -61,6 +68,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", CSP)
         if ctype.startswith("text/html") or ctype.startswith("application/json"):
             self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -71,8 +82,10 @@ class Handler(BaseHTTPRequestHandler):
                    "application/json; charset=utf-8")
 
     def _static(self, name: str):
-        path = (WWW / name).resolve()
-        if not str(path).startswith(str(WWW.resolve())) or not path.is_file():
+        # resolve 后再做相对性判断:兄弟目录(wwwx)与符号链接都过不去
+        root = WWW.resolve()
+        path = (root / name).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
             self._json(404, {"error": "not found"})
             return
         ctype = CONTENT_TYPES.get(path.suffix, "application/octet-stream")
@@ -118,14 +131,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                self._json(413, {"error": "请求体过大"})
+                return
             body = json.loads(self.rfile.read(length) or b"{}")
             if route == "/api/settle":
                 result = self.m.settle_task(
-                    int(body["task_id"]), int(body["amount_fen"]),
+                    int(body["task_id"]), body["amount_fen"],
                     str(body.get("note") or ""), "web-boss")
             elif route == "/api/entry/edit":
                 result = self.m.edit_entry(
-                    int(body["ledger_id"]), int(body["amount_fen"]),
+                    int(body["ledger_id"]), body["amount_fen"],
                     str(body.get("note") or ""), "web-boss")
             elif route == "/api/entry/delete":
                 result = self.m.delete_entry(int(body["ledger_id"]))
@@ -140,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(500, {"error": str(e)})
 
 
-def serve(port: int = 7788, db: str | None = None):
+def serve(port: int = 17788, db: str | None = None):
     Handler.m = AImoney(db)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"aimoney 结算台:http://127.0.0.1:{port}  (Ctrl+C 退出)")

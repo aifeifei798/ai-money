@@ -17,7 +17,7 @@ No job posting, no bidding, no submission/review/reject cycle — the AI is a cy
 ## Try it in one minute
 
 ```bash
-bash examples/demo.sh        # full story: open accounts → record +/− → earnings board → audit
+./serve.sh install           # environment check + generate the employer key
 ./serve.sh start             # accounts desk: http://127.0.0.1:17788 (see "Service management")
 ```
 
@@ -135,7 +135,7 @@ Tips pick 1–2 by state: in debt → finish open work → unread stubs → keep
 1. **Privilege split**: the AI side (MCP/CLI) has **no money-moving tools**; opening an account moves nothing; +/− entries only happen on the employer side with the key, and the amount is the employer's call.
 2. **Employer key**: `data/admin.key` (chmod 600) or `AIMONEY_ADMIN_KEY`; all employer-side money ops (`settle/entry-edit/entry-del/project-del/adjust`) verify it.
 3. **Every entry is tied to a task**: task_id + verdict (+/−) + reviewer. The employer may edit/delete entries to fix mistakes (against add-only hoarding and sloppy bookkeeping), but corrections update the wallet balance and the pay stub **in the same transaction**.
-4. **Audit**: `aimoney audit` recomputes every wallet from the ledger, cross-checks settlements against entries, and catches tampering — corrections must still balance.
+4. **Audit + ledger seal**: every money operation recomputes an HMAC-SHA256 seal of the whole ledger (`meta` table; key in `data/ledger.key`, chmod 600, or `AIMONEY_LEDGER_KEY`). `aimoney audit` recomputes every wallet from the ledger, cross-checks settlements against entries, and verifies the seal — direct DB edits that skip the core are caught. Move the DB somewhere else, and you must move its `ledger.key` too, or the audit reports a seal mismatch.
 5. **Honest threat model**: an AI that can run arbitrary shell as the same OS user can technically read the key file or the DB — the goal here is "no casual self-payment + a fully auditable trail", not defense against a malicious AI. To harden: put `data/` under a separate user the AI can't write, or run the wallet service under its own account.
 
 ## Data & configuration
@@ -161,8 +161,7 @@ aimoney/
   mcp_server.py dependency-free MCP stdio server (AI tools, no money ops)
   webui.py      employer accounts desk (stdlib http.server + embedded frontend)
   www/          desk frontend, bilingual EN/中文, light+dark themes
-tests/          unittest: core / pay stub / keys / MCP smoke / web smoke
-examples/demo.sh  end-to-end demo (isolated DB & key, never touches the real wallet)
+tests/          unittest: core / pay stub / seal / keys / MCP smoke / web smoke
 serve.sh        install + service management + one-command agent wiring
 bin/aimoney     CLI entry (same as python3 -m aimoney)
 ```

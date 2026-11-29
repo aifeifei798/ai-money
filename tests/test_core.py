@@ -155,7 +155,32 @@ class FlowTest(unittest.TestCase):
         with self.assertRaises(CoreError):
             self.m.settle_task(1, 0)
 
-    def test_account_accumulates_entries(self):
+    def test_amount_fen_guard_rejects_float_bool_overflow(self):
+        """记账金额必须是 int:float / bool / 字符串 / 超 int64 全部拦下,绝不静默截断或绑爆 SQLite。"""
+        self.m.start_work("coder", "活", 10000)
+        bad = (1.5, 500.0, True, False, "500", None, 2**63, -(2**63), 10**20)
+        for v in bad:
+            with self.assertRaises(CoreError, msg=f"settle {v!r}"):
+                self.m.settle_task(1, v)
+        # 合法值仍然走得通
+        self.m.settle_task(1, 500)
+        # 编辑流水同样受守卫保护
+        for v in (1.5, True, 2**63):
+            with self.assertRaises(CoreError, msg=f"edit {v!r}"):
+                self.m.edit_entry(1, v)
+        # 调账同样
+        for v in (1.5, True, 2**63):
+            with self.assertRaises(CoreError, msg=f"adjust {v!r}"):
+                self.m.adjust("coder", v)
+
+    def test_amount_fen_guard_rejects_bool_not_int_subclass(self):
+        """bool 是 int 子类,但 True 不能当金额 —— bool 必须先于数值检查拒掉。"""
+        self.m.start_work("coder", "活", 10000)
+        with self.assertRaises(CoreError):
+            self.m.settle_task(1, True)
+        self.assertEqual(self.m.wallet("coder")["balance"], 0)  # 没被记进去
+
+
         """项目账户反复记账:报 $900 → +$1,200(干得好加奖金) → −$200(发现bug) → 净 $1,000。"""
         self.m.start_work("coder", "写个大功能", 90000)
         r1 = self.m.settle_task(1, 120000, note="干得好,加300奖金")

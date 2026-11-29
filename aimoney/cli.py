@@ -1,10 +1,10 @@
 """命令行入口:agent 侧(无密钥)与雇主侧(需密钥)分开。
 
     # agent 侧(接给 AI 的那部分)
-    aimoney status / list / claim / submit / settlements / history / leaderboard
+    aimoney start / status / list / settlements / history / board
 
     # 雇主侧(资金操作,必须持密钥)
-    aimoney post / review / settle / adjust / audit / serve
+    aimoney settle / entry-edit / entry-del / project-del / adjust / audit / serve
 """
 from __future__ import annotations
 
@@ -286,7 +286,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.set_defaults(fn=cmd_audit)
 
     c = sub.add_parser("serve", parents=[common], help="启动雇主 dashboard")
-    c.add_argument("--port", type=int, default=7788)
+    c.add_argument("--port", type=int, default=17788)
     c.set_defaults(fn=cmd_serve)
     return p
 

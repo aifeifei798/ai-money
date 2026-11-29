@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from .errors import CoreError
 
 # SQLite 的 INTEGER 是 64 位:分超过它会在绑参时 OverflowError,解析阶段就拦下。
-_MAX_FEN = 2 ** 63 - 1
+MAX_FEN = 2 ** 63 - 1
 
 
 def fmt(fen: int) -> str:
@@ -32,8 +32,8 @@ def parse_money(text: str) -> int:
         raise CoreError(f"金额格式不对: {text!r}") from None
     if d != cents:
         raise CoreError(f"金额最多两位小数: {text!r}")
-    if abs(cents) * 100 > _MAX_FEN:
-        raise CoreError(f"金额超出可记账上限 {fmt(_MAX_FEN)}: {text!r}")
+    if abs(cents) * 100 > MAX_FEN:
+        raise CoreError(f"金额超出可记账上限 {fmt(MAX_FEN)}: {text!r}")
     return int(cents * 100)
 
 

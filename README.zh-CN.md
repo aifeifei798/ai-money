@@ -27,7 +27,7 @@ MCP 一挂上,打工核算就自动运转;雇主只管压价、发奖金和罚�
 ## 快速体验
 
 ```bash
-bash examples/demo.sh        # 完整走一遍:开工→记账(+/−)→收益榜→对账
+./serve.sh install           # 环境检查 + 生成雇主密钥
 ./serve.sh start             # 记账台:http://127.0.0.1:17788(见下「服务管理」)
 ```
 
@@ -173,9 +173,11 @@ python3 -m aimoney serve          # 记账台 http://127.0.0.1:17788(或 ./serve
 2. **雇主密钥**:`data/admin.key`(chmod 600)或 `AIMONEY_ADMIN_KEY`;
    CLI/Web 的 settle/adjust 全部校验。
 3. **入账必挂任务**:每笔资金变动都引用 task_id + verdict(+/−) + reviewer,
-   账本只追加、永不改写。
-4. **对账审计**:`aimoney audit` 从流水重算每个钱包、核对结算单与流水一致、
-   检出账本删改。
+   核算时追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水。
+4. **对账审计 + 账本封条**:每次流水变动后 core 重算账本的 HMAC-SHA256 封条
+   (`meta` 表;密钥在 `data/ledger.key`,600,或 `AIMONEY_LEDGER_KEY`),
+   `aimoney audit` 从流水重算每个钱包、核对结算单与流水一致、并校验封条 ——
+   绕过 core 直接改库必被发现;换库记得连 `ledger.key` 一起挪,否则封条对不上。
 5. **诚实威胁模型**:同一 OS 用户下能跑任意 shell 的 AI 理论上可以读密钥文件
    或改库文件 —— 本项目的目标是「杜绝顺手自发自付 + 全程留痕可审计」,不是对抗
    恶意 AI。要加固:把 data/ 放到 AI 不可写的独立用户目录,或让钱包服务跑在
@@ -205,8 +207,7 @@ aimoney/
   mcp_server.py 零依赖 MCP stdio server(AI 工具,无资金操作)
   webui.py      雇主记账台(stdlib http.server + 内嵌前端)
   www/          记账台前端(design-forge signal 配方)
-tests/          unittest:核心 / 工资条 / 密钥 / MCP 冒烟 / Web 冒烟
-examples/demo.sh  端到端演示(独立 DB 与密钥,不碰真实钱包)
+tests/          unittest:核心 / 工资条 / 封条 / 密钥 / MCP 冒烟 / Web 冒烟
 serve.sh        安装 + 服务管理 + 一键接入(agents)
 bin/aimoney     命令行入口(等价 python3 -m aimoney)
 ```

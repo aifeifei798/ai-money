@@ -1,17 +1,27 @@
-"""业务核心:发任务 → 领任务 → 交活 → 验收核算(发工资/罚款)→ 结算单。
+"""业务核心:开工登记 → 干活 → 雇主记账核算(+/−)→ 结算单。
 
 规则要点:
 - 金额一律整数「分」;余额可以为负(罚款才有牙齿)。
-- 交活不产生任何资金变动;钱必须由雇主验收(verdict + reviewer)触发。
-- 每次验收生成一条结算单(工资条),agent 通过 check_settlements 领取。
-- 账本只追加,永不 UPDATE/DELETE。
+- 任务 = 项目账户:可反复记账,净额 = Σ流水;资金只能走 settle / adjust。
+- 每条流水生成一张结算单(工资条),agent 通过 check_settlements 领取。
+- 流水只在核算时写入,雇主纠错(edit/delete entry)可改删;每次流水变动后
+  必须重算账本封条(store.seal),audit 校验封条与「从流水重算」的一致性。
 """
 from __future__ import annotations
 
 from . import paystub
 from .errors import CoreError
-from .money import fmt, parse_money  # noqa: F401  (re-export)
+from .money import MAX_FEN, fmt, parse_money  # noqa: F401  (re-export)
 from .store import Store, now
+
+
+def _check_amount_fen(amount_fen) -> int:
+    """记账/调账金额的统一守卫:必须是范围内的 int(拒 bool/float/超 int64)。"""
+    if isinstance(amount_fen, bool) or not isinstance(amount_fen, int):
+        raise CoreError(f"记账金额必须是整数美分,收到 {amount_fen!r}")
+    if not -MAX_FEN <= amount_fen <= MAX_FEN:
+        raise CoreError(f"记账金额超出可记账上限 {fmt(MAX_FEN)}")
+    return amount_fen
 
 # 等级表:Google 式职级,月薪带为公开薪酬数据的约数(基数月薪,美元)。
 # - threshold:进入该级的累计收入门槛 = 上一级一个月的月薪下限
@@ -124,6 +134,7 @@ class AImoney:
         - amount > 0:挣到工资,连击 +1;amount < 0:扣罚款,连击清零;
         - 每条流水都生成一张结算单(工资条),账本只追加、永不改写。
         """
+        _check_amount_fen(amount_fen)
         if amount_fen == 0:
             raise CoreError("记账金额不能为 0:干好了 +,干砸了 −")
         with self.store.tx() as conn:
@@ -167,6 +178,7 @@ class AImoney:
                 "INSERT INTO settlements(ts, agent, task_id, amount, verdict,"
                 " verdict_note, reviewer, body, ledger_id) VALUES(?,?,?,?,?,?,?,?,?)",
                 (ts, agent, task_id, amount_fen, verdict, memo, reviewer, body, ledger_id))
+            self.store.seal(conn)  # 流水动了,封条必须跟着重算
         return {"task_id": task_id, "agent": agent, "amount": amount_fen,
                 "ledger_id": ledger_id, "net": net, "entries": entries,
                 "balance": new_balance, "body": body}
@@ -177,6 +189,7 @@ class AImoney:
 
         编辑后净额 = Σ流水依然成立;符号翻转时连击清零重新计数。
         """
+        _check_amount_fen(amount_fen)
         if amount_fen == 0:
             raise CoreError("记账金额不能为 0")
         with self.store.tx() as conn:
@@ -221,6 +234,7 @@ class AImoney:
                 " verdict_note, reviewer, body, ledger_id) VALUES(?,?,?,?,?,?,?,?,?)",
                 (now(), agent, task["id"], amount_fen, new_sign, memo, reviewer,
                  body, ledger_id))
+            self.store.seal(conn)
         return {"ledger_id": ledger_id, "task_id": task["id"], "agent": agent,
                 "amount": amount_fen, "net": net, "entries": entries,
                 "balance": new_balance, "body": body}
@@ -239,6 +253,7 @@ class AImoney:
                 (row["amount"], row["amount"], agent))
             conn.execute("DELETE FROM ledger WHERE id=?", (ledger_id,))
             conn.execute("DELETE FROM settlements WHERE ledger_id=?", (ledger_id,))
+            self.store.seal(conn)
             net = conn.execute(
                 "SELECT COALESCE(SUM(amount),0) AS n FROM ledger WHERE task_id=?",
                 (row["task_id"],)).fetchone()["n"]
@@ -270,6 +285,7 @@ class AImoney:
             conn.execute("DELETE FROM ledger WHERE task_id=?", (task_id,))
             conn.execute("DELETE FROM settlements WHERE task_id=?", (task_id,))
             conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+            self.store.seal(conn)
             w = (conn.execute("SELECT * FROM wallets WHERE agent=?",
                               (agent,)).fetchone() if agent else None)
         return {"task_id": task_id, "agent": agent,
@@ -290,6 +306,7 @@ class AImoney:
     def adjust(self, agent: str, amount_fen: int, memo: str = "",
                actor: str = "employer") -> dict:
         """雇主手工调账(奖金/修正),不挂任务,ledger kind=adjust。"""
+        _check_amount_fen(amount_fen)
         if amount_fen == 0:
             raise CoreError("调账金额不能为 0")
         with self.store.tx() as conn:
@@ -302,6 +319,7 @@ class AImoney:
                 "INSERT INTO ledger(ts, agent, amount, kind, task_id, verdict, reviewer, memo)"
                 " VALUES(?,?,?, 'adjust', NULL, NULL, ?, ?)",
                 (now(), agent, amount_fen, actor, memo.strip()))
+            self.store.seal(conn)
             w = conn.execute("SELECT * FROM wallets WHERE agent=?", (agent,)).fetchone()
         return {"agent": agent, "amount": amount_fen, "balance": w["balance"]}
 
@@ -346,6 +364,11 @@ class AImoney:
                 "SELECT id, task_id FROM ledger"
                 " WHERE kind IN ('pay','partial','penalty') AND task_id IS NULL"):
             problems.append(f"流水 #{row['id']} 是任务结算却没有挂任务")
+        # 封条:流水必须与 HMAC 封条一致 —— 直接改库(不经 core)必被发现
+        if not self.store.verify_seal():
+            problems.append(
+                "账本封条不符或缺失:流水可能被直接改库(改库时封条未重算,"
+                "或库与封条密钥目录不同步)")
         return {"ok": not problems, "problems": problems}
 
     # ---------- 查询 ----------
@@ -392,15 +415,18 @@ class AImoney:
         return [dict(r) for r in rows]
 
     def check_settlements(self, agent: str) -> list[str]:
-        """领取未读结算单(工资条),领完标记已读。"""
-        rows = self.store.q(
-            "SELECT * FROM settlements WHERE agent=? AND read=0 ORDER BY id",
-            (agent,))
-        if not rows:
-            return []
+        """领取未读结算单(工资条),领完标记已读。
+
+        读取与标记在同一事务里完成,避免并发窗口里工资条被标已读却没送达。
+        """
         with self.store.tx() as conn:
-            conn.execute(
-                "UPDATE settlements SET read=1 WHERE agent=? AND read=0", (agent,))
+            rows = conn.execute(
+                "SELECT * FROM settlements WHERE agent=? AND read=0 ORDER BY id",
+                (agent,)).fetchall()
+            if rows:
+                conn.execute(
+                    "UPDATE settlements SET read=1 WHERE agent=? AND read=0",
+                    (agent,))
         return [r["body"] for r in rows]
 
     def history(self, agent: str, limit: int = 20) -> list[dict]:
