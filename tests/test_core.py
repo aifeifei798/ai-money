@@ -30,6 +30,20 @@ class MoneyTest(unittest.TestCase):
         with self.assertRaises(CoreError):
             parse_signed("")
 
+    def test_parse_money_rejects_non_finite_and_overflow(self):
+        # inf/nan 及超出 Decimal 精度的指数必须报 CoreError,绝不能往外抛裸异常
+        for bad in ("inf", "+inf", "-inf", "nan", "NaN", "1e400", "1e-1000000"):
+            with self.assertRaises(CoreError, msg=bad):
+                parse_money(bad)
+        # 超出 SQLite int64(分)上限的巨额也拦下:1e17 美元 = 1e19 分 > 2^63-1
+        with self.assertRaises(CoreError):
+            parse_money("1e17")
+        # 合法有限值照旧接受
+        self.assertEqual(parse_money("1e9"), 100000000000)
+        self.assertEqual(parse_money("$9,223,372,036,854.77"), 922337203685477)
+        with self.assertRaises(CoreError):
+            parse_signed("+inf")
+
     def test_fmt(self):
         self.assertEqual(fmt(1050), "$10.50")
         self.assertEqual(fmt(-2000), "$-20.00")

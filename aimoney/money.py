@@ -5,6 +5,9 @@ from decimal import Decimal, InvalidOperation
 
 from .errors import CoreError
 
+# SQLite 的 INTEGER 是 64 位:分超过它会在绑参时 OverflowError,解析阶段就拦下。
+_MAX_FEN = 2 ** 63 - 1
+
 
 def fmt(fen: int) -> str:
     """分 → "$12.34";负数 → "$-12.34";大数带千分位 "$1,300,000.00"。"""
@@ -12,7 +15,8 @@ def fmt(fen: int) -> str:
 
 
 def parse_money(text: str) -> int:
-    """"10" / "10.5" / "$10.50" / "$1,200" / "-3" → 分;超过两位小数直接报错。"""
+    """"10" / "10.5" / "$10.50" / "$1,200" / "-3" → 分;非有限数、超两位小数、
+    超出 SQLite int64 上限都直接报 CoreError(绝不往外抛裸异常)。"""
     s = str(text).strip().lstrip("¥$").replace(",", "").strip()
     if not s:
         raise CoreError("金额不能为空")
@@ -20,9 +24,16 @@ def parse_money(text: str) -> int:
         d = Decimal(s)
     except InvalidOperation:
         raise CoreError(f"金额格式不对: {text!r}") from None
-    cents = d.quantize(Decimal("0.01"))
+    if not d.is_finite():
+        raise CoreError(f"金额必须是有限数值,收到 {text!r}")
+    try:
+        cents = d.quantize(Decimal("0.01"))
+    except InvalidOperation:  # 超出 Decimal 精度范围的指数,如 1e400
+        raise CoreError(f"金额格式不对: {text!r}") from None
     if d != cents:
         raise CoreError(f"金额最多两位小数: {text!r}")
+    if abs(cents) * 100 > _MAX_FEN:
+        raise CoreError(f"金额超出可记账上限 {fmt(_MAX_FEN)}: {text!r}")
     return int(cents * 100)
 
 
