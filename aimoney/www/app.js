@@ -27,6 +27,7 @@ const I18N = {
     keyMismatch: "Key mismatch.",
     keyWarn: "Heads up: the key is stored in plain text in this browser's local storage — anyone with access to this browser can read it. Don't do this on a shared machine.",
     keyHow: " Grab it from data/admin.key, paste it in Settings, then hit “Save key”.",
+    keyLocked: "The ledger is locked with the employer key — paste it below and hit “Save key” to open the books.",
     appearanceTitle: "Appearance",
     themeDarkBtn: "Dark",
     themeLightBtn: "Light",
@@ -156,6 +157,7 @@ const I18N = {
     keyMismatch: "密钥不匹配。",
     keyWarn: "提醒:密钥将以明文存进本浏览器的本地存储,能访问这个浏览器的人都能读到它。别在共用机器上这么干。",
     keyHow: "去项目 data/admin.key 里取值,打开「设置」粘贴后点「保存密钥」。",
+    keyLocked: "账本已用雇主密钥上锁 —— 粘贴密钥并按「保存密钥」即可打开账本。",
     appearanceTitle: "外观",
     themeDarkBtn: "暗色",
     themeLightBtn: "亮色",
@@ -276,6 +278,7 @@ const KEY_STORE = "aimoney_admin_key";
 const KEY_REMEMBER = "aimoney_key_remember";
 let liveKey = "";
 let remembered = false;
+let authLocked = false;   /* 账本接口 401:弹窗引导登录,期间不重复抢焦点 */
 
 function t(key, params) {
   let s = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
@@ -974,18 +977,33 @@ async function deleteProject() {
 
 /* ---------- 数据加载 ---------- */
 
+/* 账本接口(GET/POST)都要带雇主密钥:没密钥就 401,前端弹登录提示 */
+function authHeaders() {
+  const h = { Accept: "application/json" };
+  const key = getKey();
+  if (key) h["X-Admin-Key"] = key;
+  return h;
+}
+
 async function loadDetail(taskId) {
-  const r = await fetch("/api/project/" + taskId, { headers: { Accept: "application/json" } });
+  const r = await fetch("/api/project/" + taskId, { headers: authHeaders() });
   const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLocked(data.error); return; }
   if (!r.ok || data.ok === false) throw new Error(data.error || "HTTP " + r.status);
   detail = data;
 }
 
 async function loadState() {
   try {
-    const r = await fetch("/api/state", { headers: { Accept: "application/json" } });
-    state = await r.json();
+    const r = await fetch("/api/state", { headers: authHeaders() });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401) { showLocked(data.error); return; }
+    if (!r.ok || data.error) throw new Error(data.error || "HTTP " + r.status);
+    state = data;
     hideKeyError();
+    authLocked = false;
+    const lb = document.querySelector(".locked-banner");
+    if (lb) lb.remove();
     /* 选中的范围没了就退回「全部」:账户没了退 acct,项目没了退 task */
     const kind = scopeKind(scope);
     const alive = kind === "all"
@@ -1010,8 +1028,22 @@ function showFatal(e) {
   panel.prepend(banner);
 }
 
+/* 未登录时主区提示:账本上锁,去设置里输密钥 */
+function renderLocked() {
+  const panel = $("#panel");
+  if (!panel || panel.querySelector(".locked-banner")) return;
+  const banner = el("div", "banner-error locked-banner");
+  banner.setAttribute("role", "status");
+  banner.appendChild(el("span", "", t("keyLocked")));
+  const login = el("button", "btn btn-compact", t("keyNeeded"));
+  login.type = "button";
+  login.addEventListener("click", openSettings);
+  banner.appendChild(login);
+  panel.prepend(banner);
+}
+
 function render() {
-  if (!state) return;
+  if (!state) { if (authLocked) renderLocked(); return; }
   renderRail();
   renderScopeHead();
   const kind = scopeKind(scope);
@@ -1184,6 +1216,18 @@ function showKeyError(msg) {
   key.focus();
 }
 
+/* 账本接口 401(未登录/密钥不对):开弹窗提示;轮询再撞 401 不重复抢焦点 */
+function showLocked(msg) {
+  authLocked = true;
+  const wasOpen = $("#settingsDialog").open;
+  openSettings();
+  const hint = $("#keyHint");
+  hint.textContent = t("keyLocked") + (msg ? " · " + msg : "");
+  hint.hidden = false;
+  $("#adminKey").setAttribute("aria-invalid", "true");
+  if (!$("#settingsDialog").open) $("#adminKey").focus();
+}
+
 async function postJSON(url, body, btn, originalLabel) {
   const key = getKey();
   if (!key) {
@@ -1253,7 +1297,9 @@ function setupKey() {
       toast(t("keyInMemory"));
     }
     hideKeyError();
+    authLocked = false;
     syncSettingsBtn();
+    loadState();   /* 登录成功立刻重试:上锁提示消失、账本进来 */
   });
 
   $("#forgetKey").addEventListener("click", () => {
@@ -1264,7 +1310,12 @@ function setupKey() {
     $("#rememberKey").checked = false;
     $("#adminKey").value = "";
     toast(t("keyCleared"));
+    state = null;       /* 忘记密钥 = 退出登录:缓存的账本数据清掉 */
+    detail = null;
+    authLocked = true;  /* 主区换成「未登录」提示条 */
     syncSettingsBtn();
+    render();
+    loadState();        /* 再撞一次 401,把提示条内容刷成最新的 */
   });
 }
 
@@ -1296,6 +1347,7 @@ function setupPolling() {
   if (timer) clearInterval(timer);
   timer = setInterval(() => {
     if (document.hidden) return;
+    if (authLocked && $("#settingsDialog").open) return;   /* 等用户输密钥,别空转 */
     loadState();
   }, 8000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) loadState(); });

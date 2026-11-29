@@ -49,6 +49,53 @@ MCP 一挂上,打工核算就自动运转;雇主只管压价、发奖金和罚�
 `AIMONEY_DB` / `AIMONEY_PYTHON` 作默认值。默认端口 **17788**(7788 太容易撞车),
 数据 `data/aiwallet.db`,PID 与日志都在 `data/` 下。
 
+## Docker:把整套发薪跑在树莓派上
+
+`docker compose up -d` 起两个容器,共用一个 bind mount 的 `./data` 卷(SQLite
+账本与 `admin.key` / `ledger.key` 和 CLI、`serve.sh` 用的是同一份):
+
+| 服务 | 端口 | 是什么 |
+|---|---|---|
+| `webui` | `17788` | 雇主记账台(登录 = 雇主密钥) |
+| `mcp` | `17790` | Streamable HTTP 的 MCP(`POST /mcp`),Bearer token = `AIMONEY_MCP_TOKEN` |
+
+多架构镜像(`linux/amd64`、`linux/arm64`、`linux/arm/v7`)由 GitHub Actions 推到
+`ghcr.io/aifeifei798/ai-money`,compose 直接引用 —— Pi 上不用编译。首次启动:
+
+```bash
+cp .env.example .env            # 填真实的雇主密钥 + 真实的 MCP token
+docker compose up -d
+curl http://localhost:17790/health   # {"ok": true, ...}
+```
+
+远程接入(OpenCode 示例 —— 同网段任何笔记本都能挂):
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "aimoney-pi": {
+        "type": "remote",
+        "url": "http://192.168.1.30:17790/mcp",
+        "headers": { "Authorization": "Bearer <AIMONEY_MCP_TOKEN>" },
+        "protocol": "legacy",
+        "oauth": false
+      }
+    }
+  }
+}
+```
+
+说明:
+
+- 记账台是**登录门控**的:`/api/state` 与 `/api/project/*` 需要雇主密钥(`X-Admin-Key`
+  头),浏览器首次 401 会弹出密钥输入框;静态壳页与 `GET /health` 保持开放。
+- MCP 端点**没有任何资金操作**(权限分离),但绑到公网前请确认网络可信 —— token 就是
+  闸门;非回环地址没配 `AIMONEY_MCP_TOKEN` 会直接拒绝启动。
+- 身份按客户端走:发 `X-Aimoney-Agent: <名字>` 给每台机器独立钱包;不发则退回
+  `AIMONEY_AGENT`(默认 `default-agent`)。
+- 升级:`docker compose pull && docker compose up -d`(账本数据保留)。
+
 ## 怎么接给 AI
 
 ### 一键接入 ZCode + OpenCode(推荐)

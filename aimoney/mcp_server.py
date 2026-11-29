@@ -121,8 +121,10 @@ TOOLS = [
 
 
 class AgentServer:
-    def __init__(self):
-        self.agent = os.environ.get("AIMONEY_AGENT") or "default-agent"
+    def __init__(self, agent: str | None = None):
+        self.agent = (agent
+                      or os.environ.get("AIMONEY_AGENT")
+                      or "default-agent")
         self._m: AImoney | None = None
 
     @property

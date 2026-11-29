@@ -9,6 +9,17 @@
         "AIMONEY_AGENT": "coder-1",
         "AIMONEY_DB": "/home/feifei/develop/app/ai-money/data/aiwallet.db"
       }
+    },
+    "aimoney-pi": {
+      "type": "remote",
+      "url": "http://192.168.1.30:17790/mcp",
+      "headers": {
+        "Authorization": "Bearer paste-your-AIMONEY_MCP_TOKEN-here",
+        "X-Aimoney-Agent": "pi-client"
+      },
+      "protocol": "legacy",
+      "oauth": false,
+      "comment": "OpenCode remote example; set X-Aimoney-Agent to give this machine its own wallet"
     }
   }
 }

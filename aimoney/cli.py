@@ -200,7 +200,12 @@ def cmd_audit(a):
 
 def cmd_serve(a):
     from . import webui
-    webui.serve(port=a.port, db=a.db)
+    webui.serve(port=a.port, db=a.db, host=a.host)
+
+
+def cmd_mcp_serve(a):
+    from . import mcp_http
+    mcp_http.serve(port=a.port, db=a.db, host=a.host, token=a.token)
 
 
 def _agent(a) -> str:
@@ -286,8 +291,19 @@ def build_parser() -> argparse.ArgumentParser:
     c.set_defaults(fn=cmd_audit)
 
     c = sub.add_parser("serve", parents=[common], help="启动雇主 dashboard")
-    c.add_argument("--port", type=int, default=17788)
+    c.add_argument("--port", type=int, default=int(os.environ.get("AIMONEY_PORT", "17788")))
+    c.add_argument("--host", default=os.environ.get("AIMONEY_HOST", "127.0.0.1"),
+                   help="监听地址(默认 127.0.0.1;0.0.0.0 供局域网访问,数据接口要雇主密钥)")
     c.set_defaults(fn=cmd_serve)
+
+    c = sub.add_parser("mcp-serve", parents=[common],
+                       help="把 MCP server 以 Streamable HTTP 方式跑起来(远程挂载用)")
+    c.add_argument("--port", type=int, default=int(os.environ.get("AIMONEY_MCP_PORT", "17790")))
+    c.add_argument("--host", default=os.environ.get("AIMONEY_HOST", "127.0.0.1"),
+                   help="监听地址(默认 127.0.0.1)")
+    c.add_argument("--token", default=os.environ.get("AIMONEY_MCP_TOKEN"),
+                   help="访问口令(Authorization: Bearer);绑定 0.0.0.0 时必填")
+    c.set_defaults(fn=cmd_mcp_serve)
     return p
 
 

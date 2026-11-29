@@ -17,14 +17,17 @@
 ## 架构与边界
 
 ```
-store.py(SQLite 4 表 + BEGIN IMMEDIATE 事务 + 旧库迁移)
+store.py(SQLite 5 表:wallets/tasks/ledger/settlements/meta 封条 + BEGIN IMMEDIATE 事务 + 旧库迁移)
   → core.py(业务:开工/记账/收益榜/调账/审计)
-      → cli.py          命令行(AI 侧 / 雇主侧)
+      → cli.py          命令行(AI 侧 / 雇主侧,含 serve / mcp-serve 子命令)
       → mcp_server.py   零依赖 stdio MCP server(AI 工具)
-      → webui.py + www/ 雇主记账台(stdlib http.server)
+      → mcp_http.py     Streamable HTTP 版 MCP(Bearer token 鉴权,给远程客户端用)
+      → webui.py + www/ 雇主记账台(stdlib http.server;GET 数据接口也要雇主密钥)
 paystub.py   结算单(工资条)文本渲染,只在核算时刻生成存库
 security.py  雇主密钥(AIMONEY_ADMIN_KEY 或 data/admin.key)
 errors.py / money.py  公共基础(避免循环导入,别把 CoreError 挪回 core)
+Dockerfile / docker-compose.yml / .github/workflows/docker.yml
+              镜像(amd64/arm64/armv7,推 ghcr.io/aifeifei798/ai-money)+ webui:17788 + mcp:17790 成对部署
 ```
 
 - **防自发自付是硬边界**:AI 侧(cli/MCP)不允许出现任何资金操作;`settle/adjust/entry-edit/entry-del/project-del` 不许进 MCP 工具列表;每笔资金变动必挂 task_id + verdict(+/−) + reviewer;核算时往 `ledger` 追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水;每次流水变动后必须调 `store.seal(conn)` 重算账本封条(HMAC-SHA256,密钥在 `data/ledger.key`);`aimoney audit` 必须保持能查出篡改(从流水重算钱包 + 校验封条)
@@ -34,10 +37,12 @@ errors.py / money.py  公共基础(避免循环导入,别把 CoreError 挪回 co
 ## 常用命令
 
 ```bash
-python3 -m unittest discover -s tests   # 67 个测试,改动后必须全绿
-./serve.sh start|stop|restart|status|logs   # 服务管理,默认端口 17788
+python3 -m unittest discover -s tests   # 78 个测试,改动后必须全绿
+./serve.sh start|stop|restart|status|logs   # 服务管理(本机),默认端口 17788
 ./serve.sh agents                       # 把 MCP 注册进 ZCode/OpenCode + systemd 服务
-node scripts/forge.mjs <www目录>        # 改 www/ 前端后跑 design-forge 检查器(需 fail 0)
+python3 -m aimoney mcp-serve --port 17790 --token <T>   # Streamable HTTP 版 MCP
+docker compose up -d                    # webui + mcp 成对起,共用 ./data 卷
+node ~/.agents/skills/design-forge/scripts/forge.mjs aimoney/www   # 改 www/ 后跑检查器(需 fail 0)
 ```
 
 ## 已知坑

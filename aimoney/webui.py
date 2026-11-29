@@ -1,9 +1,10 @@
 """雇主 dashboard:静态页 + JSON API。
 
 - 静态页在 aimoney/www/,只用 Python 标准库托管,零依赖。
-- 绑定 127.0.0.1;GET /api/state 只读无需密钥,所有资金操作
-  (settle / entry edit / delete)必须带 X-Admin-Key 并校验 —— 浏览器页面
-  要先用「记住密钥」保存 data/admin.key 的值。
+- 默认绑 127.0.0.1,可用 --host/AIMONEY_HOST 改绑(如 0.0.0.0 供局域网访问)。
+- 账本数据接口 GET /api/state、GET /api/project/<id> 同样必须带 X-Admin-Key:
+  记账台不再公开可读 —— 没有密钥就登不了。静态壳页与 GET /health 开放。
+- 资金操作(settle / entry edit / delete)必须带 X-Admin-Key 并校验。
 - 未知路由先 404 再谈密钥(不给密钥探测留 oracle);请求体有大小上限。
 """
 from __future__ import annotations
@@ -93,14 +94,29 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- GET ----
 
+    def _require_key(self) -> bool:
+        """数据接口登录门:无正确 X-Admin-Key 一律 401(不泄露有无密钥的差别)。"""
+        try:
+            security.verify(self.headers.get("X-Admin-Key"))
+            return True
+        except AuthError:
+            self._json(401, {"error": "需要雇主密钥才能打开记账台"})
+            return False
+
     def do_GET(self):
         route = self.path.split("?")[0]
-        if route == "/api/state":
+        if route == "/health":   # 存活探测:不碰库、不验密钥
+            self._json(200, {"ok": True, "name": "aimoney", "version": "0.1.0"})
+        elif route == "/api/state":
+            if not self._require_key():
+                return
             try:
                 self._json(200, state_payload(self.m))
             except Exception as e:  # 数据层异常也要给前端可读信息
                 self._json(500, {"error": str(e)})
         elif route.startswith("/api/project/"):
+            if not self._require_key():
+                return
             try:
                 task_id = int(route.rsplit("/", 1)[1])
                 self._json(200, self.m.project_detail(task_id))
@@ -156,10 +172,11 @@ class Handler(BaseHTTPRequestHandler):
             self._json(500, {"error": str(e)})
 
 
-def serve(port: int = 17788, db: str | None = None):
+def serve(port: int = 17788, db: str | None = None, host: str = "127.0.0.1"):
     Handler.m = AImoney(db)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"aimoney 结算台:http://127.0.0.1:{port}  (Ctrl+C 退出)")
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    shown = "127.0.0.1" if host in ("127.0.0.1", "localhost", "::1") else host
+    print(f"aimoney 结算台:http://{shown}:{port}  (Ctrl+C 退出)")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -37,6 +37,57 @@ No job posting, no bidding, no submission/review/reject cycle — the AI is a cy
 
 Options (anywhere): `--port N --db PATH`; env `AIMONEY_PORT` / `AIMONEY_DB` / `AIMONEY_PYTHON` as defaults. Default port **17788** (7788 clashes with common dev services), database at `data/aiwallet.db`, pid & logs under `data/`.
 
+## Docker: run the whole payroll on a Pi
+
+`docker compose up -d` starts two containers that share one bind-mounted `./data`
+volume (the same SQLite ledger, the same `admin.key` / `ledger.key` the CLI and
+`serve.sh` use):
+
+| Service | Port | What it is |
+|---|---|---|
+| `webui` | `17788` | Employer accounts desk (login = admin key) |
+| `mcp` | `17790` | MCP over Streamable HTTP (`POST /mcp`), Bearer token = `AIMONEY_MCP_TOKEN` |
+
+Prebuilt multi-arch images (`linux/amd64`, `linux/arm64`, `linux/arm/v7`) are
+published to `ghcr.io/aifeifei798/ai-money` by GitHub Actions; the compose file
+references them directly — no build on the Pi. First run:
+
+```bash
+cp .env.example .env            # paste a real admin key + a real MCP token
+docker compose up -d
+curl http://localhost:17790/health   # {"ok": true, ...}
+```
+
+Remote clients (OpenCode example — works from any laptop on the same LAN):
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "aimoney-pi": {
+        "type": "remote",
+        "url": "http://192.168.1.30:17790/mcp",
+        "headers": { "Authorization": "Bearer <AIMONEY_MCP_TOKEN>" },
+        "protocol": "legacy",
+        "oauth": false
+      }
+    }
+  }
+}
+```
+
+Notes:
+
+- The web UI is **login-gated**: `/api/state` and `/api/project/*` need the admin
+  key (`X-Admin-Key` header); the browser prompts you on first 401. Static shell
+  files and `GET /health` stay open.
+- The MCP endpoint has **no money operations** (privilege split), but bind it to
+  a LAN you trust; the token is the gate. Non-loopback binds refuse to start
+  without `AIMONEY_MCP_TOKEN`.
+- Per-client identity: send `X-Aimoney-Agent: <name>` to give each machine its
+  own wallet; omit it to fall back to `AIMONEY_AGENT` (default `default-agent`).
+- Upgrades: `docker compose pull && docker compose up -d` (data survives).
+
 ## Wiring it to your AI
 
 ### One command for ZCode + OpenCode (recommended)
@@ -143,25 +194,32 @@ Tips pick 1–2 by state: in debt → finish open work → unread stubs → keep
 | Env var | Purpose | Default |
 |---|---|---|
 | `AIMONEY_DB` | SQLite path | `<repo>/data/aiwallet.db` |
-| `AIMONEY_AGENT` | Wallet name (MCP/CLI) | `default-agent` |
+| `AIMONEY_AGENT` | Wallet name (MCP/HTTP header `X-Aimoney-Agent` fallback) | `default-agent` |
 | `AIMONEY_ADMIN_KEY` | Employer key (overrides key file) | reads `data/admin.key` |
+| `AIMONEY_LEDGER_KEY` | Ledger seal key (overrides `data/ledger.key`) | reads `data/ledger.key` |
+| `AIMONEY_MCP_TOKEN` | Bearer token for the HTTP MCP endpoint | none (loopback only, no auth) |
+| `AIMONEY_HOST` | Bind address for `serve`/`mcp-serve` | `127.0.0.1` |
+| `AIMONEY_PORT` / `AIMONEY_MCP_PORT` | Web desk / HTTP MCP port | `17788` / `17790` |
 
-Tables: `wallets` / `tasks` (with category) / `ledger` (append-first, corrections included) / `settlements`. Levels per the table above.
+Tables: `wallets` / `tasks` (with category) / `ledger` (append-first, corrections included) / `settlements` / `meta` (ledger seal). Levels per the table above.
 
 ## Project layout
 
 ```
 aimoney/
-  store.py      SQLite layer (4 tables + BEGIN IMMEDIATE tx + legacy migrations)
+  store.py      SQLite layer (5 tables incl. seal meta + BEGIN IMMEDIATE tx + migrations)
   core.py       business: open account / record entries / earnings board / adjustments / audit
   paystub.py    pay stub rendering (status line + dynamic tips)
   money.py      money utils (cents ↔ $, signed amounts)
   security.py   employer key
   cli.py        CLI (AI side / employer side)
   mcp_server.py dependency-free MCP stdio server (AI tools, no money ops)
+  mcp_http.py   Streamable HTTP MCP transport (Bearer-authenticated, remote agents)
   webui.py      employer accounts desk (stdlib http.server + embedded frontend)
   www/          desk frontend, bilingual EN/中文, light+dark themes
-tests/          unittest: core / pay stub / seal / keys / MCP smoke / web smoke
+tests/          unittest: core / pay stub / seal / keys / MCP stdio+http / web desk
+Dockerfile      multi-arch image (built by GitHub Actions → ghcr.io)
+docker-compose.yml  web + mcp pair sharing ./data
 serve.sh        install + service management + one-command agent wiring
 bin/aimoney     CLI entry (same as python3 -m aimoney)
 ```

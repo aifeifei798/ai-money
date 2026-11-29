@@ -1,0 +1,37 @@
+# ai-money · docker compose —— 个人主机(如树莓派 Pi400)一键起:
+#
+#   cp .env.example .env   ← 把里面的占位符换成真实密钥,两个都必须填
+#   docker compose up -d   ← 记账台 17788,MCP 服务 17790
+#
+# 两个服务共用 ./data:账本、雇主密钥、封条密钥都在这同一个卷里。
+# 镜像是镜像:tag 推 ghcr 后,任何机器 compose 直接引用,不用装 python。
+services:
+  webui:
+    image: ghcr.io/aifeifei798/ai-money:latest
+    command: ["python3", "-m", "aimoney", "serve", "--host", "0.0.0.0", "--port", "17788"]
+    ports:
+      - "17788:17788"
+    volumes:
+      - ./data:/app/data
+    env_file: .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:17788/health',timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+
+  mcp:
+    image: ghcr.io/aifeifei798/ai-money:latest
+    command: ["python3", "-m", "aimoney", "mcp-serve", "--host", "0.0.0.0", "--port", "17790"]
+    ports:
+      - "17790:17790"
+    volumes:
+      - ./data:/app/data
+    env_file: .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:17790/health',timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s

@@ -49,13 +49,27 @@ class WebuiTest(unittest.TestCase):
         cls.env_patch.stop()
         cls.tmp.cleanup()
 
-    def get(self, path):
-        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as r:
-            return r.status, r.read()
+    def get(self, path, key="__default__"):
+        """数据接口要雇主密钥;key=None 不带密钥头,显式字符串用指定值。"""
+        headers = {"Accept": "application/json"}
+        if key == "__default__":
+            headers["X-Admin-Key"] = self.key
+        elif key is not None:
+            headers["X-Admin-Key"] = key
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}",
+                                    headers=headers)
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
 
     def get_with_headers(self, path):
-        """返回 (status, body, headers),用于断言安全响应头。"""
-        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as r:
+        """返回 (status, body, headers),用于断言安全响应头(带密钥)。"""
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}",
+                                    headers={"Accept": "application/json",
+                                             "X-Admin-Key": self.key})
+        with urllib.request.urlopen(req) as r:
             return r.status, r.read(), r.headers
 
     def raw_get(self, raw_path):
@@ -102,6 +116,22 @@ class WebuiTest(unittest.TestCase):
         self.assertIn("wallets", data)
         self.assertIn("ledger", data)
         self.assertIn("board", data)
+
+    def test_state_requires_key(self):
+        """账本数据不再公开可读:无密钥/错密钥一律 401,静态壳页照常开放。"""
+        for path in ("/api/state", "/api/project/1"):
+            status, body = self.get(path, key=None)
+            self.assertEqual(status, 401, path)
+            self.assertIn("雇主密钥", json.loads(body)["error"])
+            status, _ = self.get(path, key="wrong-" + self.key)
+            self.assertEqual(status, 401, path)
+        status, _ = self.get("/", key=None)          # 壳页不门控(前端才能弹登录框)
+        self.assertEqual(status, 200)
+        status, _ = self.get("/app.js", key=None)
+        self.assertEqual(status, 200)
+        status, body = self.get("/health", key=None)  # 存活探测开放,给容器 healthcheck 用
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["ok"])
 
     def test_money_ops_need_key(self):
         status, data = self.post("/api/settle", {"task_id": 1, "amount_fen": 100},

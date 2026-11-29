@@ -1,0 +1,15 @@
+# 镜像只需要 aimoney/ 包:测试、演示、本地数据、缓存统统不进
+.git/
+.zcode/
+.forge/
+data/
+tests/
+bin/
+serve.sh
+*.pyc
+__pycache__/
+.env
+docker-compose.yml
+.github/
+README*.md
+AGENTS.md
