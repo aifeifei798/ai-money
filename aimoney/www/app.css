@@ -357,14 +357,15 @@ a {
   min-height: 34px;
   padding: var(--space-2) var(--space-3);
 }
+/* 一行放不下就换行 —— 左栏只有 264px,长 session 工号会把「信誉/连击」挤掉,
+   而这三项正是雇主决定下一单给谁的依据,不能为了省一行牺牲掉。 */
 .rail-emp-main {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
-.rail-emp-id,
-.rail-emp-meta {
+.rail-emp-id {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   min-width: 0;
@@ -372,7 +373,13 @@ a {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rail-emp-meta { color: var(--faint); }
+.rail-emp-meta {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  min-width: 0;
+  color: var(--faint);
+  line-height: 1.35;
+}
 .rail-emp .rail-net { font-size: var(--text-sm); }
 
 /* ---- 右栏 ---- */
@@ -529,9 +536,11 @@ a {
   padding: var(--space-2) var(--space-4);
 }
 
-.ledger .row {
+/* 全局流水台账(#ledgerList)的列 —— 行 = 时间 · 类型 · 主体 · 金额。
+   #entryRows 也带 .ledger 类,所以条目行必须被排除出去:它有自己的 .entry-row 列定义。 */
+.ledger .row:not(.entry-row) {
   display: grid;
-  grid-template-columns: 11ch 6ch minmax(0, 1fr) auto auto;
+  grid-template-columns: 12ch 6ch minmax(0, 1fr) auto;
   gap: var(--space-3) var(--space-4);
   align-items: baseline;
   padding: var(--space-3) 0;
@@ -618,9 +627,10 @@ a {
 
 /* ---- 流水条目 ---- */
 
+/* 编号 · 工资/罚款 · 时间+评语 · 金额 · 操作。金额与操作按内容走,评语吃掉剩下的空间。 */
 .entry-row {
   display: grid;
-  grid-template-columns: 5ch minmax(0, 1fr) auto auto;
+  grid-template-columns: 5ch auto minmax(0, 1fr) auto auto;
   gap: var(--space-3) var(--space-4);
   align-items: baseline;
   padding: var(--space-3) 0;
@@ -635,7 +645,14 @@ a {
   justify-content: flex-end;
 }
 
-.editing {
+/* 内联编辑行:整行就是一张表单,不是流水行里的一格。
+   .entry-row 的列定义(5ch 编号…)会把表单挤进第一列 —— 金额只剩 90px、
+   评语栏只剩 26px,必须在这里换掉列数。用两个类提高权重,免得被
+   ≤640px 那条 .entry-row 的单列规则盖回去。 */
+.entry-row.editing {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: none;
+  gap: var(--space-3);
   background: var(--layer-tint);
   border: 1px solid var(--accent);
   border-radius: var(--radius-md);
@@ -643,11 +660,23 @@ a {
   align-items: stretch;
 }
 
+/* 金额按 "$-1,234.56" 的宽度留够,评语吃掉剩下的空间 */
 .edit-form {
   display: grid;
-  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr) auto auto;
-  gap: var(--space-3);
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: var(--space-3) var(--space-4);
   width: 100%;
+  align-items: start;
+}
+
+/* Save / Cancel 是这一行的主操作,单独一行靠右,跟新记账表单的 form-foot 同语言 */
+.edit-ops {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 
 /* ---- 记账表单 ---- */
@@ -1141,12 +1170,22 @@ footer code { font-family: var(--font-mono); }
   .wrap { padding-inline: var(--space-4); }
   .topbar-inner { padding-block: var(--space-2); }
 
-  .ledger .row { grid-template-columns: minmax(0, 1fr) auto; }
-  .ledger .row .id,
-  .ledger .row .kind { display: none; }
+  .ledger .row:not(.entry-row) { grid-template-columns: minmax(0, 1fr) auto; }
+  .ledger .row:not(.entry-row) .id,
+  .ledger .row:not(.entry-row) .kind { display: none; }
 
-  .entry-row { grid-template-columns: minmax(0, 1fr) auto; }
+  /* 手机上条目行分两层:上层「工资/罚款 + 金额」,下层「时间 + 评语 + 操作」。
+     金额靠右跟标签同一行,不用在 360px 里挤成一列窄条。 */
+  .entry-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "cat money" "title ops";
+    row-gap: var(--space-2);
+  }
   .entry-row .id { display: none; }
+  .entry-row .cat { grid-area: cat; }
+  .entry-row .title { grid-area: title; }
+  .entry-row .money { grid-area: money; }
+  .entry-ops { grid-area: ops; }
 
   .board-list .row { grid-template-columns: minmax(0, 1fr) auto; }
   .board-list .row .id,

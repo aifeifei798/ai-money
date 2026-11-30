@@ -1072,7 +1072,7 @@ function boardRow(r) {
   row.appendChild(el("span", "cat", catLabel(r.category || "其他")));
   const title = el("div", "title");
   title.appendChild(el("span", "", r.title));
-  if (r.settles) title.appendChild(el("small", "", t("entriesN", { n: r.entries || 0 })));
+  if (r.settles) title.appendChild(el("small", "", t("entriesN", { n: r.settles || 0 })));
   row.appendChild(title);
   row.appendChild(el("span", "money " + moneyClass(r.earned), signedMoney(r.earned)));
   return row;
@@ -1709,17 +1709,21 @@ function editEntryRow(e) {
     for (const b of editPicker.querySelectorAll(".tag-toggle")) b.setAttribute("aria-pressed", "false");
     clearTags.hidden = true;
   });
-  tagsWrap.appendChild(clearTags);
+  /* 清空按钮跟新记账表单一样住在 chip 组里(不是 .field 的直属子元素),
+     否则会按 .field 的 flex 拉伸成整行宽。 */
+  editPicker.appendChild(clearTags);
 
   form.appendChild(tagsWrap);
 
-  const save = el("button", "btn btn-primary btn-compact", t("save"));
+  const save = el("button", "btn btn-primary", t("save"));
   save.type = "submit";
-  const cancel = el("button", "btn btn-compact", t("cancel"));
+  const cancel = el("button", "btn", t("cancel"));
   cancel.type = "button";
   cancel.addEventListener("click", () => { editingEntry = null; renderEntries(); });
-  form.appendChild(save);
-  form.appendChild(cancel);
+  const ops = el("div", "edit-ops");
+  ops.appendChild(save);
+  ops.appendChild(cancel);
+  form.appendChild(ops);
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
