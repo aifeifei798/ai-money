@@ -1493,11 +1493,14 @@ async function loadState() {
     authLocked = false;
     const lb = document.querySelector(".locked-banner");
     if (lb) lb.remove();
-    /* 选中的范围没了就退回「全部」:账户没了退 acct,项目没了退 task */
+    /* 选中的范围没了就退回「全部」:账户没了退 acct,项目没了退 project,
+       任务没了退 task —— 三种 kind 各自查自己的实体,别互相串门。 */
     const kind = scopeKind(scope);
     const alive = kind === "all"
       ? true
-      : kind === "acct" ? !!findAccount(scopeAgent(scope)) : !!findTask(scopeTaskId(scope));
+      : kind === "acct" ? !!findAccount(scopeAgent(scope))
+      : kind === "project" ? !!findProject(scopeProjectId(scope))
+      : !!findTask(scopeTaskId(scope));
     if (!alive) { scope = "all"; detail = null; localStorage.setItem(SCOPE_KEY, "all"); }
     else if (kind === "task" && !detail) {
       /* 刷新/重开页面时 scope 从 localStorage 恢复,但 detail 是空的:
