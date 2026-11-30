@@ -9,11 +9,15 @@
 - 认证:环境变量 AIMONEY_MCP_TOKEN(或 --token)。非回环地址绑定时必须
   配 token;配了之后要求请求头 `Authorization: Bearer <token>`
   (恒定时间比对)。回环地址没配 token 就裸跑(本机开发用)。
-- 身份:默认取 AIMONEY_AGENT;每个请求可用 `X-Aimoney-Agent` 头覆盖。
+- 身份:默认取 AIMONEY_AGENT / AIMONEY_EMPLOYEE;每个请求可用 `X-Aimoney-Agent`、
+  `X-Aimoney-Employee`(工位号)、`X-Aimoney-Session`(会话 id)覆盖 —— 工号没给就
+  退回 session。同一 (项目组, 工号, 会话) 复用同一个 server 实例(缓存有上限,
+  按最近使用挤出最老的)。
 - 安全边界不变:只暴露 mcp_server.TOOLS(只读 + 开工登记),没有资金操作。
 """
 from __future__ import annotations
 
+import collections
 import hmac
 import json
 import os
@@ -91,18 +95,25 @@ class McpHandler(BaseHTTPRequestHandler):
                 "error": {"code": -32700, "message": "JSON 解析失败"}})
             return
 
-        # 每个请求可带自己的身份;同一身份复用同一个 server 实例
+        # 每个请求可带自己的身份(项目组 / 工号 / 会话);同一身份复用同一个实例
         # (Store 每方法一把连接,缓存实例跨线程安全)
         agent = self.headers.get("X-Aimoney-Agent") or None
-        server = _server_for(agent) if agent else _default_server()
+        employee = self.headers.get("X-Aimoney-Employee") or None
+        session = self.headers.get("X-Aimoney-Session") or None
+        server = (_server_for(agent, employee, session)
+                  if agent or employee or session else _default_server())
         resp = server.handle(msg)
         self._send(202 if resp is None else 200, resp)
 
 
 _default_srv: AgentServer | None = None
 
-# per-agent 缓存:避免每次请求都重建 Core/Store(SQLite 连接)
-_agents: dict[str, AgentServer] = {}
+# per-身份 缓存:避免每次请求都重建 Core/Store(SQLite 连接)。键含会话 —— 工号
+# 没显式声明时 session 就是工号,不拆开的话两个客户端会共用同一份信誉。
+# 有上限:远程端会话 id 是一轮一轮换的,不设上限等于慢慢攒内存。
+_SERVER_CACHE_MAX = 128
+_agents: collections.OrderedDict[tuple[str | None, str | None, str | None],
+                                 AgentServer] = collections.OrderedDict()
 
 
 def _default_server() -> AgentServer:
@@ -112,11 +123,17 @@ def _default_server() -> AgentServer:
     return _default_srv
 
 
-def _server_for(agent: str) -> AgentServer:
-    srv = _agents.get(agent)
+def _server_for(agent: str | None, employee: str | None,
+                session: str | None) -> AgentServer:
+    key = (agent, employee, session)
+    srv = _agents.get(key)
     if srv is None:
-        srv = AgentServer(agent)
-        _agents[agent] = srv
+        srv = AgentServer(agent, employee, session)
+        _agents[key] = srv
+        while len(_agents) > _SERVER_CACHE_MAX:
+            _agents.popitem(last=False)
+    else:
+        _agents.move_to_end(key)
     return srv
 
 

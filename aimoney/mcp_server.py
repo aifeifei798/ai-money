@@ -10,7 +10,8 @@
 客户端会把它注入系统提示。
 
 运行:python3 -m aimoney.mcp_server 或直接 python3 aimoney/mcp_server.py
-身份:环境变量 AIMONEY_AGENT(默认 default-agent)
+身份:环境变量 AIMONEY_AGENT(项目组,默认 default-agent)、AIMONEY_EMPLOYEE
+(工位/员工编号,没设就退回每次调用传的 session)、AIMONEY_SESSION(可选兜底)
 """
 from __future__ import annotations
 
@@ -23,11 +24,13 @@ from pathlib import Path
 try:
     from . import __version__, paystub
     from .core import AImoney, CoreError, SELF_GRADE_LABELS, split_tags
+    from .identity import employee_of
     from .money import fmt, parse_money
 except ImportError:  # 允许直接以脚本方式运行
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from aimoney import __version__, paystub
     from aimoney.core import AImoney, CoreError, SELF_GRADE_LABELS, split_tags
+    from aimoney.identity import employee_of
     from aimoney.money import fmt, parse_money
 
 SERVER_INFO = {"name": "aimoney", "version": __version__}
@@ -40,8 +43,9 @@ SERVER_INSTRUCTIONS = (
     "1. 干活即任务:接到活【动手之前】调 start_work 登记(自报工价与分类),"
     "不要先干活再补登记,也不要干完才想起钱包。\n"
     "2. 一个活 = 一个账户。别把同一件事拆成多个账户刷收入,重复登记会被拒。\n"
-    "3. 工价按实际工作量估,必须在你当前职级的价带内;别习惯性报满上限,"
-    "报高了雇主会扣回来。想接大活先攒战绩晋升。\n"
+    "3. 工价按实际工作量估,上限 = 项目组价带上限 × 你的信誉系数"
+    "(该工号的历史好评率,新工位 0.5 起步);别习惯性报满上限,报高了雇主会扣回来。"
+    "想报更高价先攒好评,想接更大活先让项目组累计收入晋升。\n"
     "4. 干完调 finish_work 交活留痕:干了什么 / 改了哪些文件 / 跑了什么验证 + 自评"
     "(good/ok/bad)。它不动钱、不改账户状态,只是给雇主的底稿;干砸了如实写,"
     "隐瞒被发现会罚得更重。\n"
@@ -50,10 +54,12 @@ SERVER_INSTRUCTIONS = (
     "6. 新会话开场先调 wallet_status;有未读结算单就调 check_settlements 领工资条。"
     "报工价或挑活之前先调 my_retro,看自己哪类活最亏、常被什么标签扣分。\n"
     "7. 雇主可能写了验收标准:调 house_rules 读它,照着做能少被罚款。\n"
-    "8. 同一会话里的活归同一个项目:start_work 传 session 为你的会话 id"
-    "(OpenCode 的 $OPENCODE_SESSION_ID / ZCode 的同类环境变量)+ project 为"
-    "这次工作流名,同 session 的活自动聚在一起,方便雇主按会话看账;"
-    "忘了传或起错名就调 task_move 补挂(不动钱,只能挪你自己的活)。\n"
+    "8. 身份是两级:agent = 项目组(钱只挂它),employee = 工号(分账、信誉、连击按它算,"
+    "别的会话干崩不牵连你)。工号取法:显式声明(AIMONEY_EMPLOYEE / employee 参数)"
+    "优先,没声明就退回本次 session。start_work / task_move 传 session 为你的会话 id"
+    "(原样从 $OPENCODE_SESSION_ID 取,别手打抄错,抄错会开出幽灵工位)+ project 为这次"
+    "工作流名,同 session 的活自动聚在一起;忘了传或起错名调 task_move 补挂"
+    "(不动钱,只能挪你自己的活;已记过账的活工号不能改)。\n"
 )
 
 
@@ -66,9 +72,18 @@ TOOLS = [
     {
         "name": "wallet_status",
         "description": (
-            "【开场必调】查工资条:余额、职级、连击、累计收入、距下一级、催工提示。"
+            "【开场必调】查工资条:项目组总账(余额/职级/累计收入/距下一级)+ 你这个"
+            "工号的分账(净额、好评率、信誉系数、本次能报的价带)+ 催工提示。"
             "新会话一开始、想知道自己现在什么身价、或确认有没有未领工资条时调它。"),
-        "inputSchema": {"type": "object", "properties": {}},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "employee": {"type": "string",
+                             "description": "显式工号(可选),覆盖环境变量 AIMONEY_EMPLOYEE"},
+                "session": {"type": "string",
+                            "description": "本次会话 id;没有显式工号时它就是你这次的工号"},
+            },
+        },
         "annotations": {"readOnlyHint": True, "destructiveHint": False,
                         "idempotentHint": True, "openWorldHint": False},
     },
@@ -76,22 +91,28 @@ TOOLS = [
         "name": "start_work",
         "description": (
             "【动手之前调】开工登记 —— 任务的唯一来源:把正在干的活登记成一个"
-            "任务账户并自报工价。申报价必须在你当前职级的单件价带内(级别越高能接的"
-            "单越大),按实际工作量估,别习惯性报满上限。一个活只登记一次:同一件事"
+            "任务账户并自报工价。申报价要落在**本次能报的价带**内:下限照项目组职级"
+            "价带,上限 = 项目组价带上限 × 你这个工号的信誉系数(历史好评率,新工位"
+            "0.5 起步),按实际工作量估,别习惯性报满上限。一个活只登记一次:同一件事"
             "别拆成多个账户刷收入。雇主记账时金额说了算 —— 你这一侧不动钱。"
             "传 session(你的会话 id,$OPENCODE_SESSION_ID 之类)把同会话的活"
-            "归进同一个项目,方便雇主按会话看账;传 project 给这个项目起个显示名。"),
+            "归进同一个项目,方便雇主按会话看账;传 project 给这个项目起个显示名;"
+            "传 employee 指定工号(不传就退回 session)。"),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "title": {"type": "string", "description": "要干的活,一句话说清"},
                 "bounty": {"type": "string",
-                           "description": "自己申报的工价(美元),如 \"300\" 或 \"$1,200\",须在职级价带内"},
+                           "description": "自己申报的工价(美元),如 \"300\" 或 \"$1,200\","
+                                          "须在本次价带内(见 wallet_status 的价带)"},
                 "category": {
                     "type": "string",
                     "description": "任务分类:功能/修复/重构/测试/文档/运维/调研/其他,不传默认其他"},
                 "penalty": {"type": "string", "description": "自己申报的罚金,默认 \"0\""},
                 "desc": {"type": "string", "description": "任务说明(可选)"},
+                "employee": {"type": "string",
+                             "description": "显式工号(可选):雇主给你起的工位名 / 长期分支名。"
+                                           "不传就退回本次 session —— 分账、信誉、连击都按工号算"},
                 "session": {"type": "string",
                             "description": "本次会话 id(如 $OPENCODE_SESSION_ID),"
                                           "同 agent + 同 session 复用同一个项目;不传走未归组桶"},
@@ -138,10 +159,22 @@ TOOLS = [
     {
         "name": "my_retro",
         "description": (
-            "【报工价之前调】个人复盘:按分类看你的 申报价 vs 实收、好评率、"
-            "最常出现的扣分标签、交活到记账的等待时长 —— 决定接哪类活、报多少钱"
-            "之前先看它,反复栽的那类标签别再犯。"),
-        "inputSchema": {"type": "object", "properties": {}},
+            "【报工价之前调】复盘:按分类看 申报价 vs 实收、好评率、最常出现的扣分"
+            "标签、交活到记账的等待时长 —— 决定接哪类活、报多少钱之前先看它,反复栽"
+            "的那条标签别再犯。默认只看【你这个工号】名下的活(同项目组别的会话干崩"
+            "不会混进来);想看整个项目组的账传 scope=\"team\"。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "scope": {"type": "string", "enum": ["employee", "team"],
+                          "description": "统计口径:employee(默认,有工号时)= 只看这个"
+                                         "工号;team = 整个项目组。没工号时自动走 team"},
+                "employee": {"type": "string",
+                             "description": "显式工号(可选),覆盖环境变量 AIMONEY_EMPLOYEE"},
+                "session": {"type": "string",
+                            "description": "本次会话 id;没有显式工号时它就是你这次的工号"},
+            },
+        },
         "annotations": {"readOnlyHint": True, "destructiveHint": False,
                         "idempotentHint": True, "openWorldHint": False},
     },
@@ -190,7 +223,9 @@ TOOLS = [
             "【补挂/改名时调】改挂项目(纯元数据,不动钱、不动状态):把【你自己】"
             "名下的某个任务挂到新的 session 下,或改它的项目显示名。start_work 忘了"
             "传 session、或这次工作流名字起错了,用这个补救。session 传你的会话 id"
-            "(如 $OPENCODE_SESSION_ID);不传只改名,project 不传则保留现有项目名。"),
+            "(如 $OPENCODE_SESSION_ID);不传只改名,project 不传则保留现有项目名。"
+            "改 session 时,**还没记过账**的活工号会跟着换成新 session;已经记过账的"
+            "活工号不动(分账归属是历史事实),要纠正得雇主带密钥做。"),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -200,6 +235,9 @@ TOOLS = [
                                           "传 \"\" 表示挂回未归组桶"},
                 "project": {"type": "string",
                             "description": "项目显示名(一句话),不传则保留现有名字"},
+                "employee": {"type": "string",
+                             "description": "显式工号(可选):只在任务还没记过账时生效;"
+                                           "传 \"\" 表示归到未编号桶"},
             },
             "required": ["task_id"],
         },
@@ -241,10 +279,20 @@ TOOLS = [
 
 
 class AgentServer:
-    def __init__(self, agent: str | None = None):
+    """一个 MCP 连接 = 一个身份。
+
+    `agent`(项目组,钱挂它)与 `employee`(工位)从环境变量取,工具参数可以逐次覆盖:
+    显式传了 > env > 本次 session。stdio 版一个进程一个身份就够;HTTP 版每个 agent
+    缓存一个实例,身份走请求头(见 mcp_http.py)。
+    """
+
+    def __init__(self, agent: str | None = None, employee: str | None = None,
+                 session: str | None = None):
         self.agent = (agent
                       or os.environ.get("AIMONEY_AGENT")
                       or "default-agent")
+        self.employee = employee or os.environ.get("AIMONEY_EMPLOYEE")
+        self.session = session or os.environ.get("AIMONEY_SESSION")
         self._m: AImoney | None = None
 
     @property
@@ -253,10 +301,18 @@ class AgentServer:
             self._m = AImoney()
         return self._m
 
+    def _emp(self, args: dict | None = None) -> str:
+        """本次调用的工号:显式参数 > env > 本次 session;都没有 → ''(未编号)。"""
+        args = args or {}
+        return employee_of(args.get("employee") or self.employee,
+                           args.get("session") or self.session)
+
     # ----- 工具实现(只读 + 干活登记/交活留痕,无资金操作) -----
 
     def t_wallet_status(self, args: dict) -> str:
-        w = self.m.wallet(self.agent)
+        emp = self._emp(args)
+        w = self.m.wallet_view(self.agent, employee=emp,
+                               session=args.get("session") or self.session)
         text = paystub.render_status(w)
         hints = []
         if w["n_unread_settlements"]:
@@ -274,15 +330,20 @@ class AgentServer:
             self.agent, str(args["title"]), parse_money(str(args["bounty"])),
             parse_money(str(args.get("penalty") or "0")),
             str(args.get("desc") or ""), args.get("category"),
-            session=args.get("session"), project=args.get("project"))
+            session=args.get("session"), project=args.get("project"),
+            employee=args.get("employee"))
         proj_hint = ""
         if args.get("session") and t["project_id"]:
             p = self.m.get_project_detail(t["project_id"])
             proj_hint = (f"\n   → 归入项目 #{t['project_id']}"
                          f"「{p['project']['name'] or '未命名'}」(同 session 自动复用)")
+        lo, hi = t["band"]
+        cred = (f" · 本次价带 {fmt(lo)}-{fmt(hi)}(工号 {t['employee'] or '未编号'}"
+                f" 信誉 {t['reputation']:.2f})")
+        warn = f"\n⚠️ {t['warning']}" if t.get("warning") else ""
         text = (f"🛠️ 已开工 #{t['id']} [{t['category']}]「{t['title']}」"
                 f"(申报工价 {fmt(t['bounty'])} / 罚金 {fmt(t['penalty'])},"
-                f"雇主记账时说了算)。开干,干完就行!{proj_hint}")
+                f"雇主记账时说了算){cred}。开干,干完就行!{proj_hint}{warn}")
         hints = ["干完调 finish_work 交活留痕", "别为同一件事再开一个账户"]
         if self.m.house_rules():
             hints.append("雇主写了验收标准,开工前调 house_rules 读")
@@ -305,7 +366,9 @@ class AgentServer:
         return "\n".join(lines)
 
     def t_my_retro(self, args: dict) -> str:
-        r = self.m.my_retro(self.agent)
+        r = self.m.my_retro(self.agent, employee=self._emp(args),
+                           session=args.get("session") or self.session,
+                           scope=args.get("scope"))
         if not r["categories"]:
             return (paystub.render_retro(r) + "\n"
                     + _next("调 wallet_status 看自己的身价与价带"))
@@ -368,8 +431,11 @@ class AgentServer:
         t = d["task"]
         lines = [f"任务账户 #{t['id']} [{t['category']}]「{t['title']}」"
                  f" · 申报工价 {fmt(t['bounty'])} / 罚金 {fmt(t['penalty'])}"]
-        if t["assignee"] and t["assignee"] != self.agent:
-            lines.append(f"(这个账户归 {t['assignee']},你只能查不能交活)")
+        if t["assignee"]:
+            line = f"归属: {t['assignee']} · 工号 {t['employee'] or '未编号'}"
+            if t["assignee"] != self.agent:
+                line += "(不是你的账户,只能查不能交活)"
+            lines.append(line)
         lines.append(f"净额: {fmt(d['net'])} · 共 {len(d['entries'])} 笔流水")
         if t["submitted_at"]:
             grade = SELF_GRADE_LABELS.get(t["self_grade"] or "", "")
@@ -392,13 +458,14 @@ class AgentServer:
 
     def t_task_move(self, args: dict) -> str:
         r = self.m.set_scope(int(args["task_id"]), session=args.get("session"),
-                             project=args.get("project"), agent=self.agent)
+                             project=args.get("project"), agent=self.agent,
+                             employee=args.get("employee"))
         t = r["task"]
         p = self.m.get_project_detail(t["project_id"])["project"]
         name = p["name"] or ("未命名" if p["session"] else "未归组")
         return (f"📁 任务 #{t['id']} 已改挂到项目 #{t['project_id']}「{name}」"
-                f" session={p['session'] or '(未归组)'} · 钱没动,"
-                f"净额仍 {fmt(r['net'])}({r['entries']} 笔)")
+                f" session={p['session'] or '(未归组)'} · 工号 {t['employee'] or '未编号'}"
+                f" · 钱没动,净额仍 {fmt(r['net'])}({r['entries']} 笔)")
 
     def t_check_settlements(self, args: dict) -> str:
         bodies = self.m.check_settlements(self.agent)

@@ -27,6 +27,9 @@ class McpSmokeTest(unittest.TestCase):
         env["AIMONEY_DB"] = str(cls.db)
         env["AIMONEY_AGENT"] = "coder-1"
         env.pop("AIMONEY_ADMIN_KEY", None)
+        # 工号/会话必须清空:残留的 AIMONEY_* 会让「没传工号」这条断言失去意义
+        env.pop("AIMONEY_EMPLOYEE", None)
+        env.pop("AIMONEY_SESSION", None)
         # cwd 设为 / 验证任意目录下脚本 bootstrap 均可用
         cls.proc = subprocess.Popen(
             [sys.executable, str(REPO / "aimoney" / "mcp_server.py")],
@@ -68,6 +71,8 @@ class McpSmokeTest(unittest.TestCase):
         env["AIMONEY_DB"] = str(self.db)
         env["AIMONEY_AGENT"] = agent
         env.pop("AIMONEY_ADMIN_KEY", None)
+        env.pop("AIMONEY_EMPLOYEE", None)
+        env.pop("AIMONEY_SESSION", None)
         proc = subprocess.Popen(
             [sys.executable, str(REPO / "aimoney" / "mcp_server.py")],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -275,6 +280,47 @@ class McpSmokeTest(unittest.TestCase):
         self.assertFalse(err)
         self.assertIn("$10.00", text)
         self.assertNotIn("排名", text)
+
+    def test_employee_layer(self):
+        """工号层:显式参数 > env > session;工资条/开工回执/复盘都按工号分账。"""
+        from aimoney.core import AImoney
+        m = AImoney(self.db)
+
+        text, err = self.call_tool("start_work",
+                                   {"title": "工号活", "bounty": "300",
+                                    "category": "功能", "employee": "w-1",
+                                    "session": "ses-e"})
+        self.assertFalse(err)
+        self.assertIn("工号 w-1", text)
+        self.assertIn("信誉", text)          # 报价前得知道自己这次能报多高
+        tid = int(text.split("#")[1].split()[0])
+        self.assertEqual(m.task(tid)["employee"], "w-1")
+
+        # 工资条:总账是项目组,分账行只算这个工号
+        text, err = self.call_tool("wallet_status", {"employee": "w-1"})
+        self.assertFalse(err)
+        self.assertIn("[👤 工号] w-1", text)
+        self.assertIn("分账: $0.00", text)
+        # 没传工号 → 退回本次 session;再没有 → 未编号桶
+        text, _ = self.call_tool("wallet_status", {"session": "ses-2"})
+        self.assertIn("[👤 工号] ses-2", text)
+        text, _ = self.call_tool("wallet_status")
+        self.assertIn("[👤 工号] 未编号", text)
+
+        # 队友的账不混进我的复盘
+        mate = m.start_work("coder-1", "队友的活", 30000, employee="w-2")
+        m.settle_task(tid, 200)
+        m.settle_task(mate["id"], -100)
+
+        text, err = self.call_tool("my_retro", {"employee": "w-1"})
+        self.assertFalse(err)
+        self.assertIn("工号 w-1", text)
+        self.assertIn("好评率 100%", text)
+
+        text, _ = self.call_tool("my_retro", {"employee": "w-1", "scope": "team"})
+        self.assertIn("项目组全队", text)
+        # 全队口径把那条 −$1.00 也算进来了,所以好评率不再是 100%
+        self.assertNotIn("好评率 100%", text)
 
     def test_session_grouping_and_compat_alias(self):
         """同 session 的活聚进同一个项目;不同 session/agent 不串;旧名仍可调用。"""

@@ -253,6 +253,8 @@ a {
   border-radius: var(--radius-lg);
   background: var(--paper-alt);
   padding: var(--space-2);
+  /* 定位锚点:让行内的 offsetTop 按这个滚动容器算(scrollIntoView 用得上) */
+  position: relative;
 }
 
 .rail-rows { display: flex; flex-direction: column; }
@@ -329,6 +331,49 @@ a {
 }
 
 .rail-empty { margin: var(--space-2); border-style: dashed; }
+
+/* ---------- 左栏两级:项目组行 + 工号分账行 ---------- */
+/* 项目组行就是 .rail-row 本身,工号行挂在它下面的分组里:缩进 + 发丝线做层级,
+   不套卡片(数据本身嵌套,不是装饰性分层)。没工号的组只有项目组行,看起来和普通账户一样。 */
+.rail-group { display: flex; flex-direction: column; gap: var(--space-1); }
+
+/* 当前范围所属的项目组:一层浅底。真正选中的行另有 accent 边框,两者能区分开 */
+.rail-group[data-active="true"] > .rail-team {
+  background: var(--layer-tint);
+  border-color: var(--hairline);
+}
+
+/* 层级导引用中性发丝线,不是彩色强调条 */
+.rail-emps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--hairline);
+}
+
+/* 工号行比项目组行矮一档、字号小一档:它是明细,不是主角 */
+.rail-emp {
+  min-height: 34px;
+  padding: var(--space-2) var(--space-3);
+}
+.rail-emp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rail-emp-id,
+.rail-emp-meta {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-emp-meta { color: var(--faint); }
+.rail-emp .rail-net { font-size: var(--text-sm); }
 
 /* ---- 右栏 ---- */
 
@@ -1066,6 +1111,15 @@ footer code { font-family: var(--font-mono); }
   }
 
   .rail-rows { flex-direction: row; gap: var(--space-2); }
+
+  /* 横向 rail 只留项目组行:工号明细在右栏的「该项目组下的工号」里看,
+     手机用户不需要在横向滚动条里滚一堆工号 */
+  .rail-emps { display: none; }
+
+  /* 项目组行外面套了一层 group,而上面那条 flex:0 0 200px 在竖向 flex 里
+     会变成「高度 200px」—— 宽度交给组,行自己按内容走 */
+  .rail-group { flex: 0 0 200px; }
+  .rail-group > .rail-row { flex: 0 0 auto; }
 
   .rail-all,
   .rail-row {

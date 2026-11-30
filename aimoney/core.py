@@ -1,7 +1,9 @@
 """业务核心:开工登记 → 干活 → 雇主记账核算(+/−)→ 结算单。
 
-三级结构:钱包(agent)→ 项目(一次会话/一条工作流)→ 任务(可记账的账户)。
-钱只挂在任务上 —— 项目只是分组与汇总,audit 链保持「每笔钱指向一个具体任务」。
+两级身份 + 三级结构:钱包(agent) = **项目组总账** → 项目(一次会话/一条工作流)
+→ 任务(可记账的账户)。钱只挂在任务上、汇总只在项目组钱包那一行;
+**员工编号**(tasks.employee,显式工号优先、否则退回 session)只用来派生「分账」
+与「信誉」,它不参与钱、也不进封条 —— 所以改工号不会破封条,audit 也不受影响。
 
 规则要点:
 - 金额一律整数「分」;余额可以为负(罚款才有牙齿)。
@@ -16,6 +18,10 @@ from __future__ import annotations
 
 from . import paystub
 from .errors import CoreError
+from .identity import (MAX_EMPLOYEE_LEN, MAX_PROJECT_NAME_LEN, MAX_SESSION_LEN,
+                       REPUTATION_FLOOR, REPUTATION_FRESH, band_for, employee_of,
+                       reputation_coef, session_warning)
+from .identity import _norm_employee, _norm_project, _norm_session  # noqa: F401
 from .money import MAX_FEN, fmt, parse_money  # noqa: F401  (re-export)
 from .store import Store, UNFILED_SESSION, now
 
@@ -68,23 +74,7 @@ def split_tags(tag_str: str) -> list[str]:
     return [t for t in tag_str.split(",") if t]
 
 
-# 项目(会话)键的收敛规则:session 是「同一会话的活算一条」的依据,name 是给人看的标题。
-# 都只做截断与去空白,不报错 —— AI 传什么脏值都不该把开工登记挡死。
-MAX_SESSION_LEN = 64
-MAX_PROJECT_NAME_LEN = 60
-
-
-def _norm_session(session) -> str:
-    """会话标识 → 项目键;空串就是「未归组」桶(见 store.UNFILED_SESSION)。"""
-    s = str(session or "").strip()
-    return s[:MAX_SESSION_LEN]
-
-
-def _norm_project(name) -> str:
-    """项目显示名 → 存库值;空则留空,前端按「未命名」渲染。"""
-    return str(name or "").strip()[:MAX_PROJECT_NAME_LEN]
-
-
+# 身份标识(session / project / employee)的收敛规则与信誉系数在 identity.py。
 def _project_key(session) -> tuple[str, bool]:
     """(项目键, 是不是显式归过组)。显式传了 session 才算归组,没传走未归组桶。"""
     s = _norm_session(session)
@@ -180,20 +170,25 @@ class AImoney:
     def start_work(self, agent: str, title: str, bounty_fen: int,
                    penalty_fen: int = 0, desc: str = "",
                    category: str | None = None,
-                   session: str | None = None, project: str | None = None) -> dict:
+                   session: str | None = None, project: str | None = None,
+                   employee: str | None = None) -> dict:
         """开工登记:AI 把正在干的活登记成任务(干活即任务,没有挂任务这一说)。
 
-        这是任务的唯一来源。定价是 AI 自己申报的,但必须在当前职级的
-        单件价带内 —— 级别越高能接的单越大(想接大活先攒战绩晋升);
-        雇主记账时不受此限,金额说了算 —— 雇主的职能只是防止 AI 给自己
-        发离谱工资;开工登记不动钱。
+        这是任务的唯一来源。定价是 AI 自己申报的,但要落在**本次能报的价带**内:
+        天花板由**项目组**(agent 钱包)的累计收入定 —— 级别越高能接的单越大;
+        **个人信誉系数**(该工号的历史好评率,新工号 0.5)把天花板往下折 ——
+        干崩过的员工被自己的信誉拖住,不拖队友。雇主记账时不受此限,金额说了算
+        —— 雇主的职能只是防止 AI 给自己发离谱工资;开工登记不动钱。
 
-        session / project 两个参数都可选,钱**不**挂在项目上,项目只是分组:
+        session / project / employee 三个参数都可选,钱**不**挂在项目上:
         - session 传本次会话的 id(OpenCode 的 $OPENCODE_SESSION_ID / ZCode 的同类
           变量),同一 agent + 同一 session 复用同一个项目,一次会话里的活聚在一起;
+        - employee 是显式工号(AIMONEY_EMPLOYEE / --employee 传进来的);没传就退回
+          session —— 工号决定「分账」记在哪个员工头上、信誉系数是多少;
         - project 是项目显示名(一句话,如「三级账户结构改造」),同一 session 再传
           会覆盖旧名 —— 让 AI 中途把名字改准;
-        - 都不传 → 进该 agent 的「未归组」桶(不报错,只是雇主那边看起来散)。
+        - 都不传 → 进该 agent 的「未归组」桶 + 「未编号」员工(不报错,只是雇主那边
+          看起来散,而且信誉按未编号桶算)。
         """
         if not title or not title.strip():
             raise CoreError("开工必须写清要干的活(title)")
@@ -201,39 +196,64 @@ class AImoney:
             raise CoreError("赏金必须大于 0 —— 给自己定的工价,雇主记账时说了算")
         if penalty_fen < 0:
             raise CoreError("罚金不能为负数")
+        emp = employee_of(employee, session)
+        warn = session_warning(session)
         with self.store.tx() as conn:
             self._ensure_wallet(conn, agent)
             w = conn.execute("SELECT * FROM wallets WHERE agent=?",
                              (agent,)).fetchone()
             lvl = level_of(w["total_earned"])
             band_min, band_max = lvl["task_band"]
-            if not (band_min <= bounty_fen <= band_max):
+            sub = self._employee_stats(conn, agent, emp)
+            coef = sub["reputation"]
+            # 项目组定天花板,个人信誉打折;下限不折(系数最低 0.2 折完 = 价带下限)
+            band_min, band_cap = band_for(band_min, band_max, coef)
+            if not (band_min <= bounty_fen <= band_cap):
+                folded = ("" if coef >= 1.0 else
+                          f";工号 {emp or '未编号'} 信誉 {coef:.2f},"
+                          f"上限已折到 {fmt(band_cap)}")
                 raise CoreError(
-                    f"申报工价 {fmt(bounty_fen)} 超出你的级别价带 "
-                    f"{fmt(band_min)}-{fmt(band_max)}({lvl['title']})。"
-                    f"想接更大的单,先攒累计收入晋升;雇主记账时可以多给。")
+                    f"申报工价 {fmt(bounty_fen)} 超出本次价带 "
+                    f"{fmt(band_min)}-{fmt(band_cap)}"
+                    f"(项目组 {agent} 是 {lvl['title']},单件上限 {fmt(band_max)}"
+                    f"{folded})。"
+                    f"想报更高的价:攒好评把信誉拉回 1.0,或让项目组累计收入晋升;"
+                    f"雇主记账时可以多给。")
             pid = self._upsert_project(conn, agent, session, project)
             cur = conn.execute(
                 "INSERT INTO tasks(title, desc, category, bounty, penalty, status,"
-                " assignee, claimed_at, created_at, project_id)"
-                " VALUES(?,?,?,?,?, 'claimed', ?, ?, ?, ?)",
+                " assignee, claimed_at, created_at, project_id, employee)"
+                " VALUES(?,?,?,?,?, 'claimed', ?, ?, ?, ?, ?)",
                 (title.strip(), desc.strip(), self._norm_category(category),
-                 bounty_fen, penalty_fen, agent, now(), now(), pid),
+                 bounty_fen, penalty_fen, agent, now(), now(), pid, emp),
             )
             task_id = cur.lastrowid
-        return self.task(task_id)
+        result = self.task(task_id)
+        # 本次报价的口径一并回给调用方(CLI/MCP 直接打印,让 AI 知道上限怎么算的)
+        result["employee"] = emp
+        result["reputation"] = coef
+        result["band"] = (band_min, band_cap)
+        result["team_band"] = lvl["task_band"]   # 项目组天花板(未打折),给调用方对照
+        result["warning"] = warn
+        return result
 
     def set_scope(self, task_id: int, session=None, project=None,
-                  agent: str | None = None) -> dict:
+                  agent: str | None = None, employee=None,
+                  employer: bool = False) -> dict:
         """把某个已有任务改挂到 session/项目下 —— 纯元数据,不动钱、不动 status。
 
         老库回填、AI 忘了传 session、或雇主想重新归组都走这里:按
         agent + session upsert 项目,再改 tasks.project_id。
-        session 不传就原样不动;project 不传则保留已有项目名。
+        session 不传就原样不动(传 "" 表示挂回未归组桶);project 不传则保留已有项目名。
         项目键是 (agent, session),所以别人的活换会话会开它自己的新项目;
         被掏空的老项目顺手删掉(空分组只是噪音)。
         agent 是「谁在改」:AI 侧(MCP/不带密钥的 CLI)传自己的身份,只能挪
         名下的活;雇主侧不传(agent=None),可以代改任何人的活。
+
+        工号(employee)跟着一起改,但有一条硬规矩:**记过钱的活不改工号**。
+        分账归属是历史事实,改工号等于把已经发出去的钱在账面上挪给另一个人 ——
+        所以只有还没流水的活才会跟着新 session 重新编号。确实要纠正已经记过账的
+        活(工号报错了),得雇主带密钥显式传 employee(employer=True)。
         """
         task = self.task(task_id)
         if task is None:
@@ -247,8 +267,8 @@ class AImoney:
                 "(CLI 带 --key,或在记账台上改)")
         with self.store.tx() as conn:
             old_pid = pid = task["project_id"]
-            if session is None and project is None:
-                raise CoreError("改挂项目至少要传 session 或 project 之一")
+            if session is None and project is None and employee is None:
+                raise CoreError("改挂至少要传 session、project 或 employee 之一")
             if session is not None:
                 pid = self._upsert_project(conn, owner, session, project)
             elif project is not None:
@@ -258,7 +278,25 @@ class AImoney:
                                  (_norm_project(project), now(), pid))
                 else:
                     pid = self._upsert_project(conn, owner, None, project)
-            conn.execute("UPDATE tasks SET project_id=? WHERE id=?", (pid, task_id))
+            elif pid is None:
+                # 只改工号:项目原样不动(老库没归组时兜进未归组桶,别让调用方查 None)
+                pid = self._upsert_project(conn, owner, None, None)
+            # 工号:已记过钱的活一律不动(分账是历史事实,改它=账面上挪钱);
+            # 没记过钱的活跟着新 session 重新编号,显式传了 employee 就按它改。
+            settled = conn.execute("SELECT 1 FROM ledger WHERE task_id=?",
+                                   (task_id,)).fetchone() is not None
+            if employee is not None:
+                if settled and not employer:
+                    raise CoreError(
+                        f"任务 #{task_id} 已记过账,工号不能自己改 —— 分账归属是历史事实,"
+                        f"要纠正得雇主带密钥做(aimoney task-move --key --employee ...)")
+                new_emp = _norm_employee(employee)
+            elif session is not None and not settled:
+                new_emp = _norm_session(session)
+            else:
+                new_emp = task["employee"]
+            conn.execute("UPDATE tasks SET project_id=?, employee=? WHERE id=?",
+                         (pid, new_emp, task_id))
             # 老项目被掏空了顺手删掉:空分组只是噪音,它不持钱,封条也不含它
             if pid != old_pid and conn.execute(
                     "SELECT 1 FROM projects WHERE id=?", (old_pid,)).fetchone():
@@ -318,7 +356,7 @@ class AImoney:
                 "SELECT COUNT(*) AS c FROM ledger WHERE task_id=?",
                 (task_id,)).fetchone()["c"]
 
-            snapshot = self._snapshot(conn, agent)
+            snapshot = self._snapshot(conn, agent, employee=task["employee"])
             body = paystub.render_settlement(
                 snapshot, dict(task), amount_fen, memo, reviewer,
                 net=net, entries=entries, tags=split_tags(tag_str),
@@ -376,7 +414,7 @@ class AImoney:
                 "SELECT COUNT(*) AS c FROM ledger WHERE task_id=?",
                 (task["id"],)).fetchone()["c"]
 
-            snapshot = self._snapshot(conn, agent)
+            snapshot = self._snapshot(conn, agent, employee=task["employee"])
             body = paystub.render_settlement(
                 snapshot, dict(task), amount_fen, memo, reviewer,
                 net=net, entries=entries, tags=split_tags(tag_str),
@@ -811,17 +849,35 @@ class AImoney:
             " GROUP BY t.category ORDER BY total DESC")]
         return {"earn": earn, "lose": lose, "summary": summary}
 
-    def my_retro(self, agent: str) -> dict:
-        """个人复盘(只读):按分类看 申报价 vs 实发价、好评率、扣分标签、交活等待。
+    def my_retro(self, agent: str, employee: str | None = None,
+                 session: str | None = None, scope: str | None = None) -> dict:
+        """复盘(只读):按分类看 申报价 vs 实发价、好评率、扣分标签、交活等待。
 
         这是让 AI 下次干得更好的东西 —— 它看得见自己哪类活最亏、最常栽在
         什么标签上、报价是不是习惯性报满上限。不涉及任何资金操作。
+
+        scope 决定「你」是谁:
+        - `employee`(有工号时的默认):只看这个工号名下的活 —— 同一项目组里
+          别的会话干崩了,不会混进你的战绩;
+        - `team`:整个项目组的账(没有工号可依据时走它,显式传 `--scope team` 也行)。
+        工号按 `employee_of` 解析:显式声明优先,退回 session。
         """
+        if scope not in (None, "employee", "team"):
+            raise CoreError(f"scope 只能是 employee 或 team,收到 {scope!r}")
+        emp = employee_of(employee, session)
+        if scope is None:
+            scope = "employee" if emp else "team"
+        if scope == "team":
+            emp = None
+        filt = " AND t.employee=?" if emp is not None else ""
+        fargs = (emp,) if emp is not None else ()
+
         per_task = self.store.q(
             "SELECT t.category AS category, COUNT(*) AS tasks,"
             " SUM(t.bounty) AS quoted,"
             " SUM(t.submitted_at IS NOT NULL) AS delivered"
-            " FROM tasks t WHERE t.assignee=? GROUP BY t.category", (agent,))
+            " FROM tasks t WHERE t.assignee=?" + filt + " GROUP BY t.category",
+            (agent, *fargs))
         per_cat = self.store.q(
             "SELECT t.category AS category,"
             " SUM(CASE WHEN l.amount > 0 THEN l.amount ELSE 0 END) AS paid,"
@@ -835,8 +891,8 @@ class AImoney:
             "          julianday(l.ts) >= julianday(t.submitted_at)"
             "     THEN (julianday(l.ts) - julianday(t.submitted_at)) * 24 END) AS wait_h"
             " FROM ledger l JOIN tasks t ON t.id = l.task_id"
-            " WHERE l.agent = ? AND l.kind IN ('pay','partial','penalty')"
-            " GROUP BY t.category", (agent,))
+            " WHERE l.agent = ? AND l.kind IN ('pay','partial','penalty')" + filt +
+            " GROUP BY t.category", (agent, *fargs))
         settled = {r["category"]: dict(r) for r in per_cat}
 
         categories = []
@@ -866,7 +922,8 @@ class AImoney:
         tag_counts: dict[str, int] = {}
         labels: dict[str, str] = {}
         for row in self.store.q(
-                "SELECT tags FROM ledger WHERE agent=? AND tags <> ''", (agent,)):
+                "SELECT l.tags AS tags FROM ledger l JOIN tasks t ON t.id = l.task_id"
+                " WHERE l.agent=? AND l.tags <> ''" + filt, (agent, *fargs)):
             for t in split_tags(row["tags"]):
                 key = t.lower()
                 labels.setdefault(key, t)
@@ -876,9 +933,9 @@ class AImoney:
 
         pending = [dict(r) for r in self.store.q(
             "SELECT t.id, t.title, t.category, t.submitted_at FROM tasks t"
-            " WHERE t.assignee=? AND t.submitted_at IS NOT NULL"
+            " WHERE t.assignee=?" + filt + " AND t.submitted_at IS NOT NULL"
             " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)"
-            " ORDER BY t.submitted_at DESC LIMIT 5", (agent,))]
+            " ORDER BY t.submitted_at DESC LIMIT 5", (agent, *fargs))]
 
         total_tasks = sum(c["tasks"] for c in categories)
         quoted_total = sum(c["quoted"] for c in categories)
@@ -889,8 +946,23 @@ class AImoney:
         waited_total = sum(c["waited"] for c in categories)
         wait_avg = (sum((c["wait_h"] or 0) * c["waited"] for c in categories)
                     / waited_total) if waited_total else None
+        if scope == "employee":
+            with self.store.read() as conn:
+                sub = self._employee_stats(conn, agent, emp)
+            coef = sub["reputation"]
+        else:
+            sub, coef = None, None
+        team = self.wallet(agent)
+        # team 口径下没有「个人信誉」可折,价带就是项目组原价带
+        band = band_for(*team["level"]["task_band"],
+                        coef if coef is not None else 1.0)
         return {
             "agent": agent,
+            "employee": emp,
+            "scope": scope,
+            "streak": sub["streak"] if sub else team["streak"],
+            "reputation": coef,
+            "band": band,
             "categories": categories,
             "tags": tags,
             "pending": pending,
@@ -933,6 +1005,70 @@ class AImoney:
             (agent,))["c"]
         return w
 
+    def wallet_view(self, agent: str, employee: str | None = None,
+                    session: str | None = None) -> dict:
+        """两级身份快照:项目组钱包(钱在这) + 员工分账与本次价带。
+
+        paystub / CLI status / MCP wallet_status 都用它。`wallet()` 保持原样
+        (记账台按钱包列、audit 都靠它),这里只是把工号视角叠上去:
+        - `employee` 显式工号优先,没传退回 `session`,都没有是 ''(未编号);
+        - `sub` = 该工号的分账(派生,不持钱);
+        - `streak` 换成该工号自己的连击(全队连击留在 `team_streak`,仅供参考 ——
+          别的会话干崩不该清掉你的 🔥);
+        - `reputation` = 信誉系数,`band` = 本次能报的价带(团队上限 × 系数)。
+        """
+        w = self.wallet(agent)
+        emp = employee_of(employee, session)
+        with self.store.read() as conn:
+            w["sub"] = self._employee_stats(conn, agent, emp)
+        w["employee"] = emp
+        w["team_streak"] = w["streak"]
+        w["streak"] = w["sub"]["streak"]
+        w["reputation"] = w["sub"]["reputation"]
+        w["band"] = band_for(*w["level"]["task_band"], w["reputation"])
+        return w
+
+    def employee_view(self, agent: str, employee: str | None = None,
+                      session: str | None = None) -> dict:
+        """单个员工的分账档案(派生,不动钱)。"""
+        with self.store.read() as conn:
+            return self._employee_stats(conn, agent, employee_of(employee, session))
+
+    def employee_groups(self, agent: str | None = None) -> list[dict]:
+        """按 (项目组, 工号) 汇总所有员工:分账、好评率、连击 —— 记账台左栏用。
+
+        agent=None → 所有项目组。按分账净额降序(赚得多的排前),没流水的按工号排。
+        报价汇总刻意不在这条 join 里:任务 × 流水会把它乘上流水笔数。
+        """
+        sql = ("SELECT t.assignee AS agent, t.employee AS employee,"
+               " COUNT(DISTINCT t.id) AS tasks,"
+               " COALESCE(SUM(l.amount),0) AS net,"
+               " COALESCE(SUM(CASE WHEN l.amount > 0 THEN l.amount ELSE 0 END),0) AS earned,"
+               " COALESCE(SUM(CASE WHEN l.amount < 0 THEN -l.amount ELSE 0 END),0) AS fines,"
+               " COALESCE(SUM(CASE WHEN l.verdict = '+' THEN 1 ELSE 0 END),0) AS goods,"
+               " COALESCE(SUM(CASE WHEN l.verdict = '-' THEN 1 ELSE 0 END),0) AS bads,"
+               " COUNT(l.id) AS entries,"
+               " MIN(t.created_at) AS first_ts, MAX(l.ts) AS last_ts"
+               " FROM tasks t LEFT JOIN ledger l ON l.task_id = t.id"
+               " WHERE (? IS NULL OR t.assignee = ?)"
+               " GROUP BY t.assignee, t.employee"
+               " ORDER BY net DESC, employee")
+        args = (agent, agent)
+        rows = [dict(r) for r in self.store.q(sql, args)]
+        # 项目组是否「记过账」决定新工号是不是半档起步 —— 按 agent 查一次,别按行查
+        team_fresh = {r["agent"]: r["c"] == 0 for r in self.store.q(
+            "SELECT agent, COUNT(*) AS c FROM ledger GROUP BY agent")}
+        with self.store.read() as conn:
+            for r in rows:
+                judged = r["goods"] + r["bads"]
+                r["good_rate"] = (r["goods"] / judged) if judged else None
+                r["streak"] = self._employee_streak(conn, r["agent"], r["employee"])
+                fresh = team_fresh.get(r["agent"], True)
+                r["team_fresh"] = fresh
+                r["reputation"] = reputation_coef(r["entries"], r["goods"],
+                                                  r["bads"], fresh)
+        return rows
+
     # ---------- 内部 ----------
 
     def _ensure_wallet(self, conn, agent: str):
@@ -971,6 +1107,75 @@ class AImoney:
                 (now(), row["id"]))
         return row["id"]
 
+    def _employee_stats(self, conn, agent: str, employee: str) -> dict:
+        """某工号在这个项目组里的分账(派生,不持钱):任务数/净额/实收/罚款/战绩/连击。
+
+        两条查询分开算是有原因的:任务 × 流水的 join 会把 bounty 乘上流水笔数,
+        报价类汇总必须只在 tasks 上做。流水侧经 tasks join 过滤工号,所以
+        `adjust`(没有 task_id)的手工调账天然不算进任何人的分账 —— 那是雇主的
+        手笔,不该记到员工战绩里。
+        """
+        t = conn.execute(
+            "SELECT COUNT(*) AS tasks,"
+            " COALESCE(SUM(bounty),0) AS quoted,"
+            " SUM(submitted_at IS NOT NULL) AS delivered,"
+            " MIN(created_at) AS first_ts"
+            " FROM tasks WHERE assignee=? AND employee=?",
+            (agent, employee)).fetchone()
+        l = conn.execute(
+            "SELECT COALESCE(SUM(l.amount),0) AS net,"
+            " COALESCE(SUM(CASE WHEN l.amount > 0 THEN l.amount ELSE 0 END),0) AS earned,"
+            " COALESCE(SUM(CASE WHEN l.amount < 0 THEN -l.amount ELSE 0 END),0) AS fines,"
+            " COALESCE(SUM(CASE WHEN l.verdict = '+' THEN 1 ELSE 0 END),0) AS goods,"
+            " COALESCE(SUM(CASE WHEN l.verdict = '-' THEN 1 ELSE 0 END),0) AS bads,"
+            " COUNT(*) AS entries, MAX(l.ts) AS last_ts,"
+            " (SELECT COUNT(*) FROM ledger WHERE agent=?) AS team_entries"
+            " FROM ledger l JOIN tasks t ON t.id = l.task_id"
+            " WHERE l.agent=? AND t.employee=?",
+            (agent, agent, employee)).fetchone()
+        judged = l["goods"] + l["bads"]
+        team_fresh = l["team_entries"] == 0
+        return {
+            "employee": employee,
+            "agent": agent,
+            "tasks": t["tasks"] or 0,
+            "quoted": t["quoted"] or 0,
+            "delivered": t["delivered"] or 0,
+            "first_ts": t["first_ts"],
+            "last_ts": l["last_ts"],
+            "net": l["net"],
+            "earned": l["earned"],
+            "fines": l["fines"],
+            "goods": l["goods"],
+            "bads": l["bads"],
+            "entries": l["entries"],
+            "team_entries": l["team_entries"],
+            "good_rate": (l["goods"] / judged) if judged else None,
+            "streak": self._employee_streak(conn, agent, employee),
+            # 项目组刚开张就没人可拖 —— 第一单不该被砍半;老组里的新工号才按半档起步
+            "team_fresh": team_fresh,
+            "reputation": reputation_coef(l["entries"], l["goods"], l["bads"],
+                                          team_fresh),
+        }
+
+    def _employee_streak(self, conn, agent: str, employee: str) -> int:
+        """该工号自己的连击:按流水写入顺序数到第一个差评为止。
+
+        连击的意义是「连续好评」,所以它必须按员工算 —— 挂项目组行上时,
+        别的会话干崩会清掉你的 🔥(这正是本次要修的 bug)。
+        项目组连击仍在 wallets.streak 上,只是降级为参考值。
+        """
+        rows = conn.execute(
+            "SELECT l.verdict AS v FROM ledger l JOIN tasks t ON t.id=l.task_id"
+            " WHERE l.agent=? AND t.employee=? AND l.verdict IN ('+','-')"
+            " ORDER BY l.id DESC LIMIT 64", (agent, employee)).fetchall()
+        streak = 0
+        for r in rows:
+            if r["v"] != "+":
+                break
+            streak += 1
+        return streak
+
     def _project_name(self, conn, project_id) -> str:
         """任务所属项目的显示名。未归组(桶项目没有名字)返回空串,工资条就不输出。"""
         if not project_id:
@@ -979,28 +1184,55 @@ class AImoney:
                            (project_id,)).fetchone()
         return row["name"] if row and row["name"] else ""
 
-    def _snapshot(self, conn, agent: str) -> dict:
-        """结算事务内取发钱后的快照,供工资条渲染(个人钱包视角)。"""
+    def _snapshot(self, conn, agent: str, employee: str | None = None,
+                  sub: dict | None = None) -> dict:
+        """结算事务内取发钱后的快照,供工资条渲染(项目组 + 工号两层视角)。
+
+        `employee` 传了(含 ''=未编号)就启用员工层:`sub` 带进快照,任务计数与连击都按
+        该工号算 —— 同项目组别的会话欠账/干崩,不该算到你的战绩上;全队数留在
+        `team_*` 里做参考。未读工资条仍按项目组算(领取动作是 agent 级的)。
+        传 None 是旧的纯钱包视角(老调用方与历史工资条不受影响)。
+        """
         w = conn.execute("SELECT * FROM wallets WHERE agent=?", (agent,)).fetchone()
-        return {
+        emp = _norm_employee(employee) if employee is not None else None
+        if sub is None and emp is not None:
+            sub = self._employee_stats(conn, agent, emp)
+        tf = " AND employee=?" if emp is not None else ""
+        ta = (agent,) + ((emp,) if emp is not None else ())
+        snapshot = {
             "agent": agent,
+            "employee": emp,
             "balance": w["balance"],
             "total_earned": w["total_earned"],
-            "streak": w["streak"],
+            "streak": sub["streak"] if sub else w["streak"],
             "level": level_of(w["total_earned"]),
             "n_my_claimed": conn.execute(
-                "SELECT COUNT(*) AS c FROM tasks WHERE assignee=? AND status='claimed'",
-                (agent,)).fetchone()["c"],
+                "SELECT COUNT(*) AS c FROM tasks WHERE assignee=? AND status='claimed'"
+                + tf, (agent,) + ((emp,) if emp is not None else ())).fetchone()["c"],
             "n_delivered_unsettled": conn.execute(
                 "SELECT COUNT(*) AS c FROM tasks t WHERE t.assignee=? AND"
                 " t.submitted_at IS NOT NULL"
-                " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)",
-                (agent,)).fetchone()["c"],
+                " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)"
+                + tf, ta).fetchone()["c"],
             "n_open_accounts": conn.execute(
                 "SELECT COUNT(*) AS c FROM tasks t WHERE t.assignee=?"
-                " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)",
-                (agent,)).fetchone()["c"],
+                " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)"
+                + tf, ta).fetchone()["c"],
+            # 未读工资条按项目组算:check_settlements 是按 agent 认领的,按工号报数
+            # 会「说有 2 张、实际领回 5 张」。工号层只负责钱与信誉,认领口径不变。
             "n_unread_settlements": conn.execute(
-                "SELECT COUNT(*) AS c FROM settlements WHERE agent=? AND read=0",
-                (agent,)).fetchone()["c"],
+                "SELECT COUNT(*) AS c FROM settlements"
+                " WHERE agent=? AND read=0", (agent,)).fetchone()["c"],
         }
+        if emp is not None:
+            snapshot["sub"] = sub
+            snapshot["team_streak"] = w["streak"]
+            snapshot["team_n_delivered_unsettled"] = conn.execute(
+                "SELECT COUNT(*) AS c FROM tasks t WHERE t.assignee=? AND"
+                " t.submitted_at IS NOT NULL"
+                " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)",
+                (agent,)).fetchone()["c"]
+            snapshot["reputation"] = sub["reputation"]
+            snapshot["band"] = band_for(*snapshot["level"]["task_band"],
+                                        sub["reputation"])
+        return snapshot

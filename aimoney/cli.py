@@ -7,6 +7,9 @@
     aimoney settle / entry-edit / entry-del / task-del / project-del / wallet-del / adjust / audit / serve
     # task-del = 删单个任务账户;project-del = 删整条会话(级联 + 按净额扣回)
     # 例外:rules 读不需要密钥,只有 --set 写要
+    # 身份两级:--agent/--AIMONEY_AGENT = 项目组(钱只挂它),
+    #           --employee/--AIMONEY_EMPLOYEE = 工号(分账、信誉、连击按它算,
+    #           没给就退回 --session)
 """
 from __future__ import annotations
 
@@ -42,6 +45,8 @@ def fmt_task(t: dict, verbose: bool = False) -> str:
             f" / 罚金 {fmt(t['penalty'])} · {STATUS_LABELS[t['status']]}")
     if t["assignee"]:
         line += f" · 领活人 {t['assignee']}"
+    if t.get("employee"):
+        line += f" · 工号 {t['employee']}"
     if verbose and t["desc"]:
         line += f"\n    {t['desc']}"
     if verbose and t["verdict"]:
@@ -55,9 +60,9 @@ def fmt_task(t: dict, verbose: bool = False) -> str:
 # ---------- agent 侧 ----------
 
 def cmd_status(a):
+    """查工资条:项目组总账 + 当前工号的分账(两级身份)。"""
     m = AImoney(a.db)
-    agent = _agent(a)
-    w = m.wallet(agent)
+    w = m.wallet_view(_agent(a), employee=_employee(a), session=_session(a))
     print(paystub.render_status(w))
     if w["n_unread_settlements"]:
         print(f"ℹ️ 未读结算单 {w['n_unread_settlements']} 张,运行 aimoney settlements 领取")
@@ -109,8 +114,13 @@ def cmd_start(a):
     m = AImoney(a.db)
     t = m.start_work(_agent(a), a.title, parse_money(a.bounty),
                      parse_money(a.penalty or "0"), a.desc or "", a.category,
-                     session=a.session, project=a.project)
+                     session=a.session, project=a.project, employee=a.employee)
     print(f"🛠️ 已开工 {fmt_task(t)}")
+    lo, hi = t["band"]
+    print(f"   工号 {t['employee'] or '未编号'} · 信誉 {t['reputation']:.2f}"
+          f" · 本次价带 {fmt(lo)}-{fmt(hi)}(项目组上限 {fmt(t['team_band'][1])})")
+    if t["warning"]:
+        print(f"⚠️ {t['warning']}")
     if a.session:
         p = m.get_project_detail(t["project_id"])
         print(f"   归入项目 #{t['project_id']}「{p['project']['name'] or '未命名'}」"
@@ -134,13 +144,14 @@ def cmd_finish(a):
 
 
 def cmd_task_move(a):
-    """把已有任务改挂到某个 session/项目下 —— 纯元数据,不动钱、不动净额。
+    """把已有任务改挂到某个 session/项目/工号下 —— 纯元数据,不动钱、不动净额。
 
     agent 只能挪自己名下的活;雇主带正确密钥(--key)可代改别人的活。
     没传 session 的散活想改名,传 --session "" --project "新名"。
+    工号只在「还没记过账」的活上跟着变;已记账的活要纠正归属得雇主带密钥显式传 --employee。
     """
-    if a.session is None and a.project is None:
-        die("改挂项目至少要传 --session 或 --project 之一")
+    if a.session is None and a.project is None and a.employee_explicit is None:
+        die("改挂至少要传 --session、--project 或 --employee 之一")
     raw = getattr(a, "key", None)
     employer = False
     if raw:
@@ -150,20 +161,26 @@ def cmd_task_move(a):
         except AuthError as e:
             die(f"{e}(改挂项目不动钱;不带密钥也能挪【自己】名下的活)", 2)
     m = AImoney(a.db)
-    # 雇主侧不传 agent(可代改别人的活);agent 侧传自己,core 挡住别人的账户
+    # 工号只认命令行显式传的 --employee(env 的 AIMONEY_EMPLOYEE 不参与:改挂是「归组」,
+    # 让环境变量悄悄改已记账活的分账归属太危险)。agent:雇主侧不传,可代改别人的活。
     r = m.set_scope(a.task_id, session=a.session, project=a.project,
-                    agent=None if employer else _agent(a))
-    p = m.get_project_detail(r["task"]["project_id"])["project"]
+                    agent=None if employer else _agent(a),
+                    employee=a.employee_explicit, employer=employer)
+    t = r["task"]
+    p = m.get_project_detail(t["project_id"])["project"]
     name = p["name"] or ("未命名" if p["session"] else "未归组")
     print(f"📁 任务 #{a.task_id} 已改挂到项目 #{r['task']['project_id']}"
           f"「{name}」 session={p['session'] or '(未归组)'}"
+          f" · 工号 {t['employee'] or '未编号'}"
           f" · 钱没动,净额仍 {fmt(r['net'])}({r['entries']} 笔)")
 
 
 def cmd_retro(a):
-    """个人复盘:按分类看申报 vs 实收、好评率、扣分标签。"""
+    """复盘:按分类看申报 vs 实收、好评率、扣分标签。默认只看当前工号名下的账。"""
     m = AImoney(a.db)
-    print(paystub.render_retro(m.my_retro(_agent(a))))
+    r = m.my_retro(_agent(a), employee=_employee(a), session=_session(a),
+                   scope=a.scope)
+    print(paystub.render_retro(r))
     print("\n→ 下一步:按上面的分类比例报工价;反复出现的标签别再犯")
 
 
@@ -344,6 +361,30 @@ def _agent(a) -> str:
     return a.agent or os.environ.get("AIMONEY_AGENT") or "default-agent"
 
 
+def _session(a) -> str | None:
+    """本次会话 id:命令行 --session 优先,退回环境变量 AIMONEY_SESSION。"""
+    return getattr(a, "session", None) or os.environ.get("AIMONEY_SESSION")
+
+
+def _employee(a) -> str | None:
+    """显式工号:--employee 优先,退回 AIMONEY_EMPLOYEE。
+
+    没给就返回 None,由 core 按 `employee_of` 退回本次 session(再退回未编号桶)——
+    别在这里先合并,否则 status/retro 拿不到 session 兜底。
+    """
+    return getattr(a, "employee", None) or os.environ.get("AIMONEY_EMPLOYEE")
+
+
+def _employee_arg(c, help_text: str) -> None:
+    """给某个子命令挂上 --employee。
+
+    默认必须 `argparse.SUPPRESS`(与 --agent/--db 同一个坑:子命令前面写的值会被
+    子命令的默认覆盖掉)。SUPPRESS 还顺带给出「这次有没有显式传过」的判定 ——
+    main() 把它存进 `employee_explicit`,task-move 只认显式传的值。
+    """
+    c.add_argument("--employee", default=argparse.SUPPRESS, help=help_text)
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     # 这三个必须用 SUPPRESS 默认:subparser 会把「子命令前面写的值」用默认值覆盖掉
@@ -352,7 +393,7 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--db", default=argparse.SUPPRESS,
                         help="数据库文件路径(默认 data/aiwallet.db,可用 AIMONEY_DB)")
     common.add_argument("--agent", default=argparse.SUPPRESS,
-                        help="agent 身份(默认取 AIMONEY_AGENT,再默认 default-agent)")
+                        help="项目组身份(钱包挂它;默认取 AIMONEY_AGENT,再默认 default-agent)")
     common.add_argument("--key", default=argparse.SUPPRESS,
                         help="雇主密钥(默认取 AIMONEY_ADMIN_KEY)")
 
@@ -363,13 +404,18 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     # agent 侧
-    c = sub.add_parser("status", parents=[common], help="查工资条:余额/等级/连击")
+    c = sub.add_parser("status", parents=[common],
+                       help="查工资条:项目组总账(余额/职级/累计)+ 当前工号的分账(信誉/价带)")
+    c.add_argument("--session", default=None,
+                   help="本次会话 id;没显式工号时它就是你这次的工号(也可用 AIMONEY_SESSION)")
+    _employee_arg(c, "显式工号(覆盖环境变量 AIMONEY_EMPLOYEE;没给就退回 --session)")
     c.set_defaults(fn=cmd_status)
     c = sub.add_parser("start", parents=[common],
                        help="开工登记:把正在干的活变成任务并定价(干活即任务)")
     c.add_argument("--title", required=True, help="要干的活,一句话说清")
     c.add_argument("--bounty", required=True,
-                   help="自己申报的工价(美元),须在职级价带内,如 300 或 1,200")
+                   help="自己申报的工价(美元),须在本次价带内(项目组上限 × 你的信誉),"
+                        "如 300 或 1,200")
     c.add_argument("--penalty", default="0", help="自己申报的罚金(默认 0)")
     c.add_argument("--category", default=None,
                    help=f"任务分类,推荐: {'/'.join(CATEGORIES)}")
@@ -378,6 +424,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="会话 id(如 $OPENCODE_SESSION_ID),同会话的活归同一个项目")
     c.add_argument("--project", default=None,
                    help="项目显示名(一句话),同 session 再传会覆盖旧名")
+    _employee_arg(c, "工号(工位/长期分支名,决定分账与信誉);没给就退回本次 session")
     c.set_defaults(fn=cmd_start)
     c = sub.add_parser("list", parents=[common],
                        help="任务账户分页列表:净额 = Σ流水,一页 10 个")
@@ -391,8 +438,11 @@ def build_parser() -> argparse.ArgumentParser:
                             "只能挪自己的活,雇主带 --key 可代改")
     c.add_argument("task_id", type=int, help="任务编号")
     c.add_argument("--session", default=None,
-                   help="要挂到哪个会话;传 \"\" 表示未归组桶")
+                   help="要挂到哪个会话;传 \"\" 表示未归组桶;"
+                       "没记过账的活工号会跟着换成它")
     c.add_argument("--project", default=None, help="项目显示名(不传保留现有名字)")
+    _employee_arg(c, "改工号:只在活还没记过账时生效(传 \"\" 归未编号桶);"
+                     "已记账的活得雇主带 --key。环境变量 AIMONEY_EMPLOYEE 不参与改挂")
     c.set_defaults(fn=cmd_task_move)
     c = sub.add_parser("finish", parents=[common],
                        help="交活留痕:写自述/交付物/自评(不动钱、不动状态)")
@@ -405,7 +455,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="自评:good(干好了)/ok(还行)/bad(砸了)")
     c.set_defaults(fn=cmd_finish)
     c = sub.add_parser("retro", parents=[common],
-                       help="个人复盘:按分类看 申报 vs 实收、好评率、扣分标签")
+                       help="复盘:按分类看 申报 vs 实收、好评率、扣分标签"
+                            "(默认只看当前工号名下的活)")
+    c.add_argument("--scope", default=None, choices=["employee", "team"],
+                   help="统计口径:employee(默认,有工号时)=只看这个工号;team=整个项目组")
+    c.add_argument("--session", default=None,
+                   help="本次会话 id;没显式工号时它就是你这次的工号(也可用 AIMONEY_SESSION)")
+    _employee_arg(c, "复盘哪个工号(覆盖环境变量 AIMONEY_EMPLOYEE)")
     c.set_defaults(fn=cmd_retro)
     c = sub.add_parser("rules", parents=[common], aliases=["house-rules"],
                        help="雇主验收标准:读给自己看,--set 需要雇主密钥")
@@ -501,6 +557,10 @@ def main(argv=None) -> int:
     args.db = getattr(args, "db", None) or os.environ.get("AIMONEY_DB")
     args.agent = getattr(args, "agent", None) or os.environ.get("AIMONEY_AGENT")
     args.key = getattr(args, "key", None) or os.environ.get("AIMONEY_ADMIN_KEY")
+    # --employee 也是 SUPPRESS。先记下「这次有没有显式传」(task-move 只认显式传的:
+    # env 里的工号不该悄悄把已记账活的分账挪给别人),再补环境变量兜底。
+    args.employee_explicit = getattr(args, "employee", None)
+    args.employee = args.employee_explicit or os.environ.get("AIMONEY_EMPLOYEE")
     try:
         args.fn(args)
     except CoreError as e:

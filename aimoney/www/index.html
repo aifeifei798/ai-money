@@ -47,16 +47,16 @@
 
 <div class="wrap shell">
 
-  <!-- ============ 左栏:AI 账户列表(最近有活的在前),只列账户本身 ============ -->
+  <!-- ============ 左栏两级:项目组(agent)=钱包/总账,下面挂它名下的工号分账 ============ -->
   <nav class="rail" id="rail" aria-labelledby="railTitle">
     <div class="rail-head">
-      <h2 id="railTitle" class="rail-title" data-i18n="railTitle">AI accounts</h2>
+      <h2 id="railTitle" class="rail-title" data-i18n="railTitle">AI teams</h2>
       <span class="rail-count" id="railCount"></span>
     </div>
 
     <div class="rail-scroll" id="railScroll">
       <button id="railAll" class="rail-row rail-all" type="button" aria-current="true">
-        <span class="rail-all-label" data-i18n="railAll">All accounts</span>
+        <span class="rail-all-label" data-i18n="railAll">All teams</span>
         <span class="rail-all-net" id="railAllNet">$0.00</span>
         <span class="rail-all-sub" id="railAllSub"></span>
       </button>
@@ -69,7 +69,7 @@
 
     <section class="scope-head" aria-labelledby="scopeTitle">
       <p class="scope-kicker" id="scopeKicker"></p>
-      <h1 id="scopeTitle">Everything</h1>
+      <h1 id="scopeTitle">All teams</h1>
       <p class="scope-lede" id="scopeLede"></p>
       <div class="split-bar" id="splitBar" role="group"></div>
       <p class="split-note" id="splitNote"></p>
@@ -95,9 +95,21 @@
       </section>
     </div>
 
-    <!-- 单个 AI 账户:它名下的项目列表(项目名只出现在这里,左栏不显示) -->
+    <!-- 单个项目组(agent 钱包 = 总账):员工分账 + 它名下的项目列表 -->
     <div id="scopeAcct" hidden>
-      <section class="section" aria-labelledby="acctProjectsTitle">
+      <!-- 工号视图的摘要卡与回程路(点左栏工号才出现;账户视图留空) -->
+      <div id="empHead"></div>
+
+      <!-- 员工分账:工号只是派生的分账口径,钱仍挂在项目组钱包上 -->
+      <section class="section" id="acctEmpSec" hidden aria-labelledby="acctEmpTitle">
+        <div class="section-head">
+          <h2 id="acctEmpTitle" data-i18n="acctEmps">Employees under this team</h2>
+          <span class="count" id="acctEmpCount"></span>
+        </div>
+        <div id="acctEmpRows" class="rows" aria-live="polite"></div>
+      </section>
+
+      <section class="section" id="acctProjectsSec" aria-labelledby="acctProjectsTitle">
         <div class="section-head">
           <h2 id="acctProjectsTitle" data-i18n="acctProjects">Projects under this account</h2>
           <span class="count" id="acctProjectCount"></span>
@@ -111,6 +123,15 @@
           <h2 id="unfiledTitle" data-i18n="unfiledHead">Tasks with no project</h2>
         </div>
         <div id="acctStrayRows" class="rows acct-projects" aria-live="polite"></div>
+      </section>
+
+      <!-- 工号视图:这个工号名下的活(项目行不列,直接看任务) -->
+      <section class="section" id="empTaskSec" hidden aria-labelledby="empTaskTitle">
+        <div class="section-head">
+          <h2 id="empTaskTitle" data-i18n="empTasks">Tasks for this employee</h2>
+          <span class="count" id="empTaskCount"></span>
+        </div>
+        <div id="empTaskRows" class="rows acct-projects" aria-live="polite"></div>
       </section>
     </div>
 

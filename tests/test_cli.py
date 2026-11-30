@@ -6,6 +6,7 @@ data/aiwallet.db 的行数 —— 曾经有个测试漏传 --db,把「谁赢」�
 import contextlib
 import io
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -53,11 +54,15 @@ class CliTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Path(self.tmp.name) / "cli.db"
         self._saved = {}
-        for k in ("AIMONEY_DB", "AIMONEY_AGENT", "AIMONEY_ADMIN_KEY"):
+        # 工号/会话也一并接管:测试环境里残留的 AIMONEY_* 会把身份搅乱
+        for k in ("AIMONEY_DB", "AIMONEY_AGENT", "AIMONEY_ADMIN_KEY",
+                  "AIMONEY_EMPLOYEE", "AIMONEY_SESSION"):
             self._saved[k] = os.environ.get(k)
         os.environ["AIMONEY_DB"] = str(self.db)   # 漏传 --db 也只写临时库
         os.environ["AIMONEY_AGENT"] = ""
         os.environ["AIMONEY_ADMIN_KEY"] = KEY
+        os.environ["AIMONEY_EMPLOYEE"] = ""
+        os.environ["AIMONEY_SESSION"] = ""
         self._real = _counts(DEFAULT_DB)
 
     def tearDown(self):
@@ -289,6 +294,128 @@ class CliTest(unittest.TestCase):
         self.assertIn("task-del", out)        # 提示:整组删用 project-del,单个用 task-del
         m = AImoney(self.db)
         self.assertEqual(len(m.task_accounts(page=None)["tasks"]), 1)
+
+    # ---------- 工号(两级身份) ----------
+
+    def test_employee_flag_and_env(self):
+        """工号:--employee 与 AIMONEY_EMPLOYEE 都生效,且落进任务行。"""
+        out, _ = run(["--db", str(self.db), "--agent", "bot", "start",
+                     "--title", "显式工号", "--bounty", "100", "--employee", "w-01"])
+        self.assertIn("工号 w-01", out)
+        self.assertEqual(AImoney(self.db).task(1)["employee"], "w-01")
+
+        os.environ["AIMONEY_EMPLOYEE"] = "env-emp"
+        try:
+            out, _ = run(["--db", str(self.db), "--agent", "bot", "start",
+                          "--title", "环境变量工号", "--bounty", "100"])
+            self.assertIn("工号 env-emp", out)
+            self.assertEqual(AImoney(self.db).task(2)["employee"], "env-emp")
+            # 显式传的盖过环境变量
+            out, _ = run(["--db", str(self.db), "--agent", "bot", "start",
+                          "--title", "压过 env", "--bounty", "100", "--employee", "w-02"])
+            self.assertIn("工号 w-02", out)
+        finally:
+            os.environ["AIMONEY_EMPLOYEE"] = ""
+
+        # 都没有 → 工号就是本次 session;再没有 → 未编号
+        out, _ = run(["--db", str(self.db), "--agent", "bot", "start",
+                     "--title", "靠 session", "--bounty", "100", "--session", "ses-7"])
+        self.assertIn("工号 ses-7", out)
+        out, _ = run(["--db", str(self.db), "--agent", "bot", "start",
+                     "--title", "裸开工", "--bounty", "100"])
+        self.assertIn("工号 未编号", out)
+
+    def test_status_shows_employee_split_not_team_total(self):
+        """status 是「项目组总账 + 我的分账」:队友的钱摆在上层,分账行只算自己。"""
+        a = run(["--db", str(self.db), "--agent", "team", "start",
+                 "--title", "甲", "--bounty", "100", "--employee", "alpha"])[0]
+        b = run(["--db", str(self.db), "--agent", "team", "start",
+                 "--title", "乙", "--bounty", "100", "--employee", "beta"])[0]
+        self.assertIn("已开工", a + b)
+        run(["--key", KEY, "--db", str(self.db), "settle", "1", "+50"])
+        run(["--key", KEY, "--db", str(self.db), "settle", "2", "-20"])
+
+        out, _ = run(["--db", str(self.db), "--agent", "team", "status",
+                     "--employee", "alpha"])
+        self.assertIn("项目组: team", out)          # 总账行写的是项目组
+        self.assertIn("[👤 工号] alpha", out)
+        self.assertIn("分账: $50.00", out)          # 只有自己的账
+        self.assertIn("好评率 100%", out)
+        # 同一个 agent 换工号:余额(总账)不变,分账换人
+        out2, _ = run(["--db", str(self.db), "--agent", "team", "status",
+                      "--employee", "beta"])
+        self.assertIn("[👤 工号] beta", out2)
+        self.assertIn("分账: $-20.00", out2)
+        self.assertIn("好评率 0%", out2)
+        self.assertIn("信誉 0.20", out2)
+        # 总账行(项目组余额/累计)一致,只有连击按工号各说各话
+        bal = re.search(r"余额: \$[\d,]+\.\d{2}", out).group()
+        self.assertIn(bal, out2)
+        self.assertIn("连击: 1(全队 0)", out)    # alpha 好评连击 1,全队连击被 beta 清零
+        self.assertIn("连击: 0", out2)
+
+    def test_retro_scope_defaults_and_explicit(self):
+        """复盘默认只看自己工号;--scope team 才看整个项目组。"""
+        run(["--db", str(self.db), "--agent", "team", "start", "--title", "功能活",
+             "--bounty", "100", "--employee", "alpha", "--category", "功能"])
+        run(["--db", str(self.db), "--agent", "team", "start", "--title", "修复活",
+             "--bounty", "100", "--employee", "beta", "--category", "修复"])
+        run(["--key", KEY, "--db", str(self.db), "settle", "1", "+80"])
+        run(["--key", KEY, "--db", str(self.db), "settle", "2", "-20",
+             "--tags", "bug"])
+
+        mine, _ = run(["--db", str(self.db), "--agent", "team", "retro",
+                      "--employee", "alpha"])
+        self.assertIn("工号 alpha", mine)
+        self.assertIn("[功能]", mine)
+        self.assertNotIn("[修复]", mine)      # 队友的活不混进我的战绩
+
+        team, _ = run(["--db", str(self.db), "--agent", "team", "retro",
+                      "--employee", "alpha", "--scope", "team"])
+        self.assertIn("项目组全队", team)
+        self.assertIn("[功能]", team)
+        self.assertIn("[修复]", team)
+
+        # 没工号可依据 → 默认走全队,而不是查未编号桶
+        blank, _ = run(["--db", str(self.db), "--agent", "team", "retro"])
+        self.assertIn("项目组全队", blank)
+
+    def test_task_move_employee_follows_and_needs_key_for_settled(self):
+        """没记账的活改挂会跟着换工号;已记账的活要雇主带密钥才能改归属。"""
+        run(["--db", str(self.db), "--agent", "bot", "start", "--title", "散活",
+             "--bounty", "100"])          # 工号空(未编号)
+        run(["--key", KEY, "--db", str(self.db), "settle", "1", "+30"])
+
+        saved = os.environ["AIMONEY_ADMIN_KEY"]
+        os.environ["AIMONEY_ADMIN_KEY"] = ""
+        try:
+            # 环境变量不该悄悄改已记账的活
+            os.environ["AIMONEY_EMPLOYEE"] = "ghost"
+            out, code = run(["--db", str(self.db), "--agent", "bot",
+                             "task-move", "1", "--session", "s-m"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("工号 未编号", out)
+            os.environ["AIMONEY_EMPLOYEE"] = ""
+
+            # AI 侧显式改已记账的工号 → 被拒,归属不动
+            out, code = run(["--db", str(self.db), "--agent", "bot",
+                             "task-move", "1", "--session", "s-m", "--employee", "w-1"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("已记过账", out)
+            self.assertEqual(AImoney(self.db).task(1)["employee"], "")
+        finally:
+            os.environ["AIMONEY_ADMIN_KEY"] = saved
+
+        # 雇主带密钥纠正:钱不动,分账换人,账本封条仍校验
+        out, _ = run(["--key", KEY, "--db", str(self.db),
+                     "task-move", "1", "--employee", "w-1"])
+        self.assertIn("工号 w-1", out)
+        self.assertIn("钱没动", out)
+        m = AImoney(self.db)
+        self.assertEqual(m.task(1)["employee"], "w-1")
+        self.assertEqual(m.wallet("bot")["balance"], 3000)
+        self.assertEqual(m.employee_view("bot", "w-1")["net"], 3000)
+        self.assertTrue(m.audit()["ok"])
 
     # ---------- wallet-del ----------
 

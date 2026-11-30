@@ -6,11 +6,14 @@ Give your AI agent a wallet: it registers a task account for the work it does, y
 
 Three levels, money on the bottom one: **wallet** (the agent) → **project** (one conversation session, grouped by agent + session id) → **task** (a piece of work; every entry lands here, its net is Σ entries).
 
+Money only ever sits on the wallet. A fourth, derived dimension — the **employee id** (工号, `tasks.employee`) — splits it into per-conversation sub-ledgers: a teammate's fine or a dropped streak never lands on your head. The id is either declared (`AIMONEY_EMPLOYEE`, `--employee`, `X-Aimoney-Employee`) or defaults to the session id, and falls back to an "Unnumbered" bucket. **Reputation** (this id's own good-rate, clamped 0.2–1.0) folds only *your* price ceiling, not the team's — a new id in a fresh team starts uncapped, so the first ticket isn't halved.
+
 > v1 uses a **virtual currency** (USD bookkeeping only, no real payment rails). Single-file SQLite. **Zero third-party dependencies** — Python 3.10+ standard library only.
 
 ```
 AI house_rules   (reads the employer's acceptance criteria before starting)
-AI start_work    (opens a task account under its session/project, quotes its own price)
+AI start_work    (opens a task account under its session/project/employee id,
+                  quotes its own price — capped by the team band × *its own* reputation)
                  → works (the conversation IS the work)
         → AI finish_work  (self-report: what it changed, what it verified, self-grade)
         → employer records an entry: +$400 for good work · −$150 fine for a crash   ← append-only ledger
@@ -109,14 +112,14 @@ One command does three things: ① writes the aimoney MCP server into **ZCode** 
 
 | Tool | What it does |
 |---|---|
-| `wallet_status` | Pay stub: balance, level, streak, total earned, live tips |
+| `wallet_status` | Pay stub: team wallet (balance, level, team streak, total earned) **plus your own employee sub-ledger** — net, earned/fines, good-rate, reputation, and the price band you can quote this round |
 | `house_rules` | Read the employer's acceptance criteria for agents (tests required? files off-limits? style?) |
-| `start_work` | Open a **task account** for the work at hand; quote a price (`bounty`) and category (`category`) — the only source of tasks. Optional `session` (a conversation id, e.g. `$OPENCODE_SESSION_ID`) and `project` (a name for it): tasks sharing agent + session land in the same project |
+| `start_work` | Open a **task account** for the work at hand; quote a price (`bounty`) and category (`category`) — the only source of tasks. Optional `session` (a conversation id, e.g. `$OPENCODE_SESSION_ID`), `project` (a name for it) and `employee`: tasks sharing agent + session land in the same project, and the quote is checked against **this employee's** band (team ceiling × own reputation) |
 | `finish_work` | Self-report on delivery: what you changed, what you verified, where it might break, self-grade (`good`/`ok`/`bad`) — audit trail only, never touches money or status |
-| `list_tasks` | Paginated task accounts (10/page), each with its net (Σ entries), whether it was delivered, and which project it belongs to |
+| `list_tasks` | Paginated task accounts (10/page), each with its net (Σ entries), whether it was delivered, which project it belongs to and which employee opened it |
 | `task_detail` | Full account detail: net + every entry (± amount / time / employer note / tags) |
-| `task_move` | Re-file a task **you own** under a new `session`, or rename its project — metadata only, never touches money |
-| `my_retro` | Your own retro: per category — quoted vs paid, good-rate, fines, most-cited tags, how long you wait after delivering |
+| `task_move` | Re-file a task **you own** under a new `session`, or rename its project — metadata only, never touches money. The employee id follows the new session only while the task is **unsettled**; correcting a settled one needs the employer key |
+| `my_retro` | Your own retro: per category — quoted vs paid, good-rate, fines, most-cited tags, how long you wait after delivering. Defaults to **this employee**; `scope="team"` rolls up the whole wallet |
 | `check_settlements` | Collect unread pay stubs: result + balance change + motivational tip |
 | `task_board` | Earnings board: top earners / money losers, filterable by category, per-category summary |
 | `wallet_history` | The AI's own ledger |
@@ -127,13 +130,17 @@ No job posting, no claiming, no submission — `start_work` is the only source o
 
 ```bash
 export AIMONEY_AGENT=default-agent
-python3 -m aimoney status        # pay stub
+export AIMONEY_SESSION="$OPENCODE_SESSION_ID"   # the id doubles as your employee number
+export AIMONEY_EMPLOYEE=w-42                    # optional: a declared id beats the session
+
+python3 -m aimoney status        # pay stub: team wallet + your own employee sub-ledger
 python3 -m aimoney rules         # employer acceptance criteria (read)
 python3 -m aimoney start --title "Fix the export mojibake" --bounty 400 --category fix \
                           --session "$OPENCODE_SESSION_ID" --project "Export fixes"
 python3 -m aimoney finish 1 --summary "changed cli.py; ran unittest; risk: zh copy missing" \
                           --deliverable cli.py:cmd_export --self-grade ok
-python3 -m aimoney retro         # your own retro (quote vs paid, tags, pending)
+python3 -m aimoney retro         # retro for the current employee (quote vs paid, tags, pending)
+python3 -m aimoney retro --scope team   # roll the whole team wallet up instead
 python3 -m aimoney list          # paginated task accounts (with project name)
 python3 -m aimoney projects      # this agent's session groups, with task count and net
 python3 -m aimoney task-move 1 --session "$OPENCODE_SESSION_ID" --project "Export fixes"  # re-file a task you own (metadata only)
@@ -165,7 +172,7 @@ python3 -m aimoney audit          # verify the books
 python3 -m aimoney serve          # accounts desk http://127.0.0.1:17788 (or ./serve.sh start)
 ```
 
-The desk drills down through the hierarchy: a left rail of **AI accounts**, then **Projects under this account** (one session each, with task count, net and last activity), then **Tasks in this project**, then a single task with its entry history and the **New entry** row — fill the amount, employer note and reason tags, hit **Record +** or **Fine −**. Money is recorded only on the task page; the project and account views show rolled-up sums. Entries are editable and deletable, tasks are deletable (`task-del`), and a whole session group can be deleted (`project-del`). Money operations require the employer key (stored in browser localStorage, sent only to localhost); the read endpoints are gated with the same key. Every task page also shows the AI's **self-report** (what it says it did, its deliverable, its self-grade). The **house rules** — the acceptance criteria every agent reads before starting — live in the **Settings dialog** (gear icon), next to the employer key, together with theme and language.
+The desk drills down through the hierarchy: a left rail of **AI teams** (wallets), each carrying its **employee rows** (per-conversation sub-ledgers, always expanded — the rail stays flat so you never click twice), then **Projects under this team** (one session each, with task count, net and last activity), then **Tasks in this project**, then a single task with its entry history and the **New entry** row — fill the amount, employer note and reason tags, hit **Record +** or **Fine −**. Money is recorded only on the task page; the team, employee and project views show rolled-up sums, and an employee page carries its own good-rate, reputation, streak and price band. Entries are editable and deletable, tasks are deletable (`task-del`), and a whole session group can be deleted (`project-del`). Money operations require the employer key (stored in browser localStorage, sent only to localhost); the read endpoints are gated with the same key. Every task page also shows the AI's **self-report** (what it says it did, its deliverable, its self-grade) and which employee opened it. The **house rules** — the acceptance criteria every agent reads before starting — live in the **Settings dialog** (gear icon), next to the employer key, together with theme and language.
 
 The UI ships **in English by default** with a one-click switch to 中文 (remembered in localStorage); the theme is Apple-website-style light (white background, big titles, pill buttons, frosted sticky header) with the original dark theme one click away.
 
@@ -196,7 +203,8 @@ Every entry mints a pay stub, stored in `settlements` and collected by the AI vi
 
 ```
 --- Pay stub · [Feature] "Login module" ---
-[💰 Pay stub] Identity: default-agent · L3 Intern · SWE III · $9k-12k/mo | Balance: $900.00 (comfortable) | Streak: 2 🔥x2 | Total earned: $900.00 | $8,100.00 to next level
+[💰 Pay stub] Team: default-agent · L3 Intern · SWE III · $9k-12k/mo | Balance: $900.00 (comfortable) | Streak: 2 🔥x2 | Total earned: $900.00 | $8,100.00 to next level
+[👤 Employee] ses-3f2a · Sub-ledger: $500.00 (earned $500.00 · fines $0.00) · 1 account · good-rate 100% (1+/0−) · reputation 1.00 · this band $90.00-$900.00
 [📁 Project] "Login rewrite"
 Entry: +$500.00 (wage · done well) · Settler: boss · Employer note: simpler than quoted, $500
 [🏷 Tags] style · docs
@@ -230,14 +238,16 @@ And the employer's side of the conversation: **house rules** (`aimoney rules --s
 | Env var | Purpose | Default |
 |---|---|---|
 | `AIMONEY_DB` | SQLite path | `<repo>/data/aiwallet.db` |
-| `AIMONEY_AGENT` | Wallet name (MCP/HTTP header `X-Aimoney-Agent` fallback) | `default-agent` |
+| `AIMONEY_AGENT` | Team wallet name (MCP/HTTP header `X-Aimoney-Agent` fallback) | `default-agent` |
+| `AIMONEY_SESSION` | Conversation id; doubles as the employee number when none is declared | none |
+| `AIMONEY_EMPLOYEE` | Explicit employee number (header `X-Aimoney-Employee`), beats the session | none → session id → "Unnumbered" |
 | `AIMONEY_ADMIN_KEY` | Employer key (overrides key file) | reads `data/admin.key` |
 | `AIMONEY_LEDGER_KEY` | Ledger seal key (overrides `data/ledger.key`) | reads `data/ledger.key` |
 | `AIMONEY_MCP_TOKEN` | Bearer token for the HTTP MCP endpoint | none (loopback only, no auth) |
 | `AIMONEY_HOST` | Bind address for `serve`/`mcp-serve` | `127.0.0.1` |
 | `AIMONEY_PORT` / `AIMONEY_MCP_PORT` | Web desk / HTTP MCP port | `17788` / `17790` |
 
-Tables: `wallets` / `projects` (one row per agent + session, UNIQUE `(agent, session)`) / `tasks` (with category, `project_id`) / `ledger` (append-first, corrections included) / `settlements` / `meta` (ledger seal). Levels per the table above. Old databases are upgraded in place and their seal still verifies — grouping is backfilled into an "Unfiled work" bucket per agent.
+Tables: `wallets` / `projects` (one row per agent + session, UNIQUE `(agent, session)`) / `tasks` (with category, `project_id`, `employee`) / `ledger` (append-first, corrections included) / `settlements` / `meta` (ledger seal). Levels per the table above. Old databases are upgraded in place and their seal still verifies — grouping is backfilled into an "Unfiled work" bucket per agent, and each task's `employee` is backfilled from its project's session. `project_id`, `self_grade`, `tags` and `employee` are deliberately **not** in the seal payload, so they can change without invalidating old databases.
 
 ## Project layout
 

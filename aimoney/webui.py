@@ -49,6 +49,7 @@ def state_payload(m: AImoney) -> dict:
     return {
         "tasks": m.task_accounts(page=None)["tasks"],  # 带净额/笔数/交活留痕/项目名,前端分页
         "projects": m.project_groups(),               # 按最近活动排序的项目列表(含任务数/净收入)
+        "employees": m.employee_groups(),             # (项目组, 工号) 分账:净额/好评率/信誉/连击
         "wallets": wallets,
         "board": m.task_board(None, 5),
         "ledger": [dict(r) for r in rows],

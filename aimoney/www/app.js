@@ -110,22 +110,30 @@ const I18N = {
     ],
 
     // rail + scope panel
-    railTitle: "AI accounts",
-    railCount: "{n} accounts",
-    railAll: "All accounts",
-    railAllSub: "{n} accounts · {m} entries",
-    railEmpty: "No AI accounts yet.",
-    railEmptyDo: "An account appears when an agent calls start_work.",
-    openAria: "Open {agent} — {n} projects, net {net}",
+    railTitle: "AI teams",
+    railCount: "{n} teams",
+    railAll: "All teams",
+    railAllSub: "{n} teams · {e} employee splits · {m} entries",
+    railEmpty: "No AI teams yet.",
+    railEmptyDo: "A team appears when an agent calls start_work.",
+    openTeamAria: "Open team {agent} — {n} projects, {e} employees, net {net}",
+    openEmpAria: "Open employee {emp} under {agent} — {n} tasks, net {net}",
+    employeeLabel: "employee",
+    unnumbered: "unnumbered",
+    goodRateLabel: "good rate",
+    reputationLabel: "reputation",
+    streakLabel: "streak",
+    noVerdict: "no verdicts yet",
+    teamFreshLabel: "fresh team",
     untitledProject: "Untitled project",
     unfiledProject: "Unfiled work",
     untitledTask: "Untitled task",
     statusLabel: "status",
     scopeAllKicker: "Whole wallet",
-    scopeAllTitle: "All accounts",
-    scopeAllLede: "Everything across accounts: income and fines from every wallet, plus the newest ledger entries.",
-    scopeAcctKicker: "AI account",
-    scopeAcctLede: "This account alone: income, fines and net come from its own wallet. Its projects are listed below — open one to see the tasks inside.",
+    scopeAllTitle: "All teams",
+    scopeAllLede: "Everything across teams: income and fines from every team wallet, plus the newest ledger entries.",
+    scopeAcctKicker: "Team wallet",
+    scopeAcctLede: "One team's wallet: income, fines and net come from the team account itself, since money only ever sits there. Below are its employee splits, then its projects (one session's work) — open a task to record against it.",
     scopeProjectKicker: "{agent} · project",
     scopeProjectLede: "One session's work: income, fines and net come from the tasks inside it. Open a task to record against it.",
     scopeTaskKicker: "{agent} · task",
@@ -139,6 +147,15 @@ const I18N = {
     acctProjects: "Projects under this account",
     acctProjectCount: "{n} projects",
     acctNoProjects: "Nothing under this account yet.",
+    acctEmps: "Employees under this team",
+    acctEmpCount: "{n} employees",
+    acctNoEmps: "Nothing filed under an employee number yet.",
+    empTasks: "Tasks for this employee",
+    empTaskCount: "{n} tasks",
+    empNoTasks: "No tasks for this employee number yet.",
+    scopeEmpKicker: "{agent} · employee",
+    scopeEmpLede: "One employee number's share of the team's books: income, fines and net are derived from the entries on its tasks. Money still lives in the team wallet.",
+    splitNoteEmp: "Split across {n} entries on this employee's tasks · income = positive, fines = negative · net = income − fines",
     projectTasks: "Tasks in this project",
     projectTaskCount: "{n} tasks",
     projectNoTasks: "No tasks in this project yet.",
@@ -286,22 +303,30 @@ const I18N = {
     ],
 
     // rail + scope panel
-    railTitle: "AI 账户",
-    railCount: "{n} 个账户",
-    railAll: "全部账户",
-    railAllSub: "{n} 个账户 · {m} 笔流水",
-    railEmpty: "还没有 AI 账户。",
-    railEmptyDo: "AI 调 start_work 开工时就会创建账户。",
-    openAria: "打开 {agent} 的账户 — {n} 个项目,净额 {net}",
+    railTitle: "AI 项目组",
+    railCount: "{n} 个项目组",
+    railAll: "全部项目组",
+    railAllSub: "{n} 个项目组 · {e} 条分账 · {m} 笔流水",
+    railEmpty: "还没有 AI 项目组。",
+    railEmptyDo: "AI 调 start_work 开工时就会创建项目组钱包。",
+    openTeamAria: "打开项目组 {agent} 的账 — {n} 个项目,{e} 个工号,净额 {net}",
+    openEmpAria: "打开 {agent} 的工号 {emp} — {n} 个任务,分账净额 {net}",
+    employeeLabel: "工号",
+    unnumbered: "未编号",
+    goodRateLabel: "好评率",
+    reputationLabel: "信誉",
+    streakLabel: "连击",
+    noVerdict: "还没有判定",
+    teamFreshLabel: "项目组还没有账,新工号按满档起步",
     untitledProject: "未命名项目",
     unfiledProject: "未归组",
     untitledTask: "未命名任务",
     statusLabel: "状态",
     scopeAllKicker: "整体核算",
-    scopeAllTitle: "全部账户",
-    scopeAllLede: "所有账户的合计:入账与罚款按钱包汇总,下面列最近 30 笔流水。",
-    scopeAcctKicker: "AI 账户",
-    scopeAcctLede: "单账户核算:入账、罚款、净额都来自它自己的钱包;下面列它名下的项目(一次会话的工作流),点一个进去看任务。",
+    scopeAllTitle: "全部项目组",
+    scopeAllLede: "所有项目组的合计:入账与罚款按各项目组钱包汇总,下面列最近 30 笔流水。",
+    scopeAcctKicker: "项目组钱包",
+    scopeAcctLede: "单项目组核算:入账、罚款、净额都来自这个项目组自己的钱包 —— 钱只挂在这里,工号只是分账口径。下面先列它名下的工号分账,再列项目(一次会话的工作流),点进单个任务才能记账。",
     scopeProjectKicker: "{agent} · 项目",
     scopeProjectLede: "一次会话的活:入账、罚款、净额来自它名下所有任务;点进单个任务才能记账。",
     scopeTaskKicker: "{agent} · 任务",
@@ -315,6 +340,15 @@ const I18N = {
     acctProjects: "该账户名下的项目",
     acctProjectCount: "{n} 个项目",
     acctNoProjects: "这个账户名下还没有项目。",
+    acctEmps: "该项目组下的工号",
+    acctEmpCount: "{n} 个工号",
+    acctNoEmps: "还没有按工号归类的活。",
+    empTasks: "这个工号名下的活",
+    empTaskCount: "{n} 个任务",
+    empNoTasks: "这个工号还没有任务。",
+    scopeEmpKicker: "{agent} · 工号",
+    scopeEmpLede: "看一个工号在这套账里的分账:入账、罚款、净额由它名下任务的流水派生 —— 钱仍然挂在项目组钱包上。",
+    splitNoteEmp: "按这个工号名下 {n} 笔流水拆分 · 入账为正、罚款为负 · 净额 = 入账 − 罚款",
     projectTasks: "该项目名下的任务",
     projectTaskCount: "{n} 个任务",
     projectNoTasks: "这个项目里还没有任务。",
@@ -540,18 +574,25 @@ let timer = null;
 let entryTags = new Set();        /* 记账表单里选中的扣分/表扬标签 */
 let editingTags = new Set();      /* 内联编辑那行选中的标签(不传则服务端保留原值) */
 
-/* 四种核算范围,scope 一律是字符串:all / acct:<agent> / project:<id> / task:<id>。
-   agent 可能带特殊字符,所以进 scope 前先 encode;旧版本存的是裸项目 id,
-   认出来直接当 task 处理,老书签不用重开。 */
+/* 五档核算范围,scope 一律是字符串:all / acct:<agent> / emp:<agent>!<employee>
+   / project:<id> / task:<id>。
+   两级身份:agent(项目组)= 钱包 = 钱真正挂着的总账;employee(工号)= 分账,
+   只是派生口径,没有第二份资金账。agent 与工号都可能带特殊字符,所以进 scope 前
+   都先 encodeURIComponent —— 编码后不会出现裸 "!",拆第一个 "!" 就安全。
+   旧版本存的是裸项目 id,认出来直接当 task 处理,老书签不用重开。 */
 const ACCT_PREFIX = "acct:";
+const EMP_PREFIX = "emp:";
 const PROJECT_PREFIX = "project:";
 const TASK_PREFIX = "task:";
 const acctScope = (agent) => ACCT_PREFIX + encodeURIComponent(agent);
+const empScope = (agent, employee) =>
+  EMP_PREFIX + encodeURIComponent(agent) + "!" + encodeURIComponent(employee || "");
 const projectScope = (id) => PROJECT_PREFIX + id;
 const taskScope = (id) => TASK_PREFIX + id;
 const scopeKind = (s) => {
   if (s === "all") return "all";
   if (s.startsWith(ACCT_PREFIX)) return "acct";
+  if (s.startsWith(EMP_PREFIX)) return "emp";
   if (s.startsWith(PROJECT_PREFIX)) return "project";
   if (s.startsWith(TASK_PREFIX)) return "task";
   return /^\d+$/.test(s) ? "task" : "all";
@@ -561,12 +602,27 @@ const scopeAgent = (s) => {
   try { return decodeURIComponent(s.slice(ACCT_PREFIX.length)); }
   catch { return s.slice(ACCT_PREFIX.length); }
 };
+/* 工号是自由文本,可能含 "!"(编码后不会),也可能为空串(未编号桶)。 */
+const scopeEmp = (s) => {
+  const rest = s.startsWith(EMP_PREFIX) ? s.slice(EMP_PREFIX.length) : "";
+  const i = rest.indexOf("!");
+  const raw = i < 0 ? [rest, ""] : [rest.slice(0, i), rest.slice(i + 1)];
+  try {
+    return { agent: decodeURIComponent(raw[0]), employee: decodeURIComponent(raw[1]) };
+  } catch {
+    return { agent: raw[0], employee: raw[1] };
+  }
+};
 const scopeTaskId = (s) => Number(s.startsWith(TASK_PREFIX) ? s.slice(TASK_PREFIX.length) : s);
 const scopeProjectId = (s) => s.startsWith(PROJECT_PREFIX) ? Number(s.slice(PROJECT_PREFIX.length)) : NaN;
 const normalizeScope = (raw) => {
   const s = raw === undefined || raw === null || raw === "" ? "all" : String(raw);
   const kind = scopeKind(s);
   if (kind === "acct") return acctScope(scopeAgent(s));
+  if (kind === "emp") {
+    const e = scopeEmp(s);
+    return empScope(e.agent, e.employee);
+  }
   if (kind === "project") return projectScope(scopeProjectId(s));
   if (kind === "task") return taskScope(scopeTaskId(s));
   return "all";
@@ -580,6 +636,27 @@ function walletList() {
 }
 function projectList() {
   return (state && state.projects) || [];
+}
+/* 员工分账行:{agent, employee, net, earned, fines, goods, bads, entries,
+   tasks, good_rate(0..1 或 null), reputation(0.2..1), streak, team_fresh}。
+   由 core.employee_groups() 派生 —— 钱本身只在 wallets 上,这里只是口径。 */
+function employeeList() {
+  return (state && state.employees) || [];
+}
+function findEmployeeGroup(agent, employee) {
+  return employeeList().find((x) => x.agent === agent && x.employee === (employee || "")) || null;
+}
+/* 工号行有没有东西可看:分账组在不在,或者有没有任务挂着这个工号。
+   都没有就退回「全部」,别让右栏出现一片空白。 */
+function employeeAlive(agent, employee) {
+  if (findEmployeeGroup(agent, employee)) return true;
+  const emp = employee || "";
+  return taskList().some((x) => x.assignee === agent && (x.employee || "") === emp);
+}
+const empLabel = (employee) => employee || t("unnumbered");
+/* 好评率:null = 还没有 +/- 判定,别显示成 0%(会被读成「差评率 100%」) */
+function goodRateText(r) {
+  return r && r.good_rate != null ? Math.round(r.good_rate * 100) + "%" : t("noVerdict");
 }
 function findTask(id) {
   return taskList().find((x) => String(x.id) === String(id)) || null;
@@ -597,14 +674,15 @@ function tasksOfProject(projectId) {
   return taskList().filter((x) => String(x.project_id) === String(projectId));
 }
 
-/* 左栏的唯一单位 = AI 账户。钱包行是权威(余额与累计入账都在它身上),
-   项目按 agent 挂进账户;只有任务没有钱包行的 agent 也兜底建一条账户。 */
+/* 左栏的唯一单位 = 项目组(agent)。钱包行是权威(余额与累计入账都在它身上),
+   项目按 agent 挂进账户,工号分账从 /api/state 的 employees 挂进来;
+   只有任务没有钱包行的 agent 也兜底建一条账户。 */
 function accountList() {
   const accounts = new Map();
   const acct = (agent) => {
     let a = accounts.get(agent);
     if (!a) {
-      a = { agent, net: 0, hasWallet: false, projects: [], last: "" };
+      a = { agent, net: 0, hasWallet: false, projects: [], employees: [], last: "" };
       accounts.set(agent, a);
     }
     return a;
@@ -619,6 +697,12 @@ function accountList() {
     if (!p.agent) continue;
     known.add(String(p.id));
     acct(p.agent).projects.push(p);
+  }
+  /* 工号分账挂进项目组行下。employee_groups() 已按净额降序排好,
+     按 agent 分组后组内的相对顺序不变,不用再排一次。 */
+  for (const e of employeeList()) {
+    if (!e.agent) continue;
+    acct(e.agent).employees.push(e);
   }
   /* 兜底:任务指向的项目行不存在(老库没跑迁移 / 手工改库)时,
      按 agent 记进 stray,账户视图里另起一段列出,不让任务凭空消失 */
@@ -654,17 +738,33 @@ function projectsOf(account) {
 function strayTasksOf(account) {
   return account ? account.stray : [];
 }
-/* 左栏只标账户:开着某个项目/任务时高亮的仍是它所属的那个账户行 */
+/* 左栏高亮:精确行(acct / emp)。开着某个项目/任务时高亮它所属的项目组行 ——
+   工号行不跟着亮,一个工号可能横跨好几个项目,跟着亮会让人以为它是项目级的单位。 */
 function currentRailScope() {
   const kind = scopeKind(scope);
   if (kind === "all") return "all";
   if (kind === "acct") return acctScope(scopeAgent(scope));
+  if (kind === "emp") return scope;
   if (kind === "project") {
     const p = findProject(scopeProjectId(scope));
     return p ? acctScope(p.agent) : "all";
   }
   const task = findTask(scopeTaskId(scope));
-  return task && task.assignee ? acctScope(task.assignee) : "all";
+  if (!task) return "all";
+  return task.employee ? empScope(task.assignee, task.employee) : acctScope(task.assignee);
+}
+
+/* 当前范围所属的项目组:项目组行在它名下任何视图里都该有一层浅底 */
+function railFocusAgent() {
+  const kind = scopeKind(scope);
+  if (kind === "acct") return scopeAgent(scope);
+  if (kind === "emp") return scopeEmp(scope).agent;
+  if (kind === "project") {
+    const p = findProject(scopeProjectId(scope));
+    return p ? p.agent || "" : "";
+  }
+  const task = findTask(scopeTaskId(scope));
+  return task ? task.assignee || "" : "";
 }
 
 /* 入账/罚款取的是钱包累计:total_earned 只加正流水(见 core.py 的 new_earned),
@@ -696,6 +796,20 @@ function totalsForScope(s) {
     }
     return { income, fines, net: income - fines, exact: false };
   }
+  if (kind === "emp") {
+    /* 工号分账走 employee_groups(全量流水聚合,不受 /api/state 只给最近 30 笔的限制)。
+       找不到这一组就退回任务净额,别退成 0 —— 0 会被读成「这个工号没赚到钱」。 */
+    const { agent, employee } = scopeEmp(s);
+    const g = findEmployeeGroup(agent, employee);
+    if (g) return { income: g.earned || 0, fines: g.fines || 0, net: g.net || 0, exact: true };
+    let income = 0, fines = 0;
+    for (const t of taskList()) {
+      if (t.assignee !== agent || (t.employee || "") !== employee) continue;
+      const v = t.net || 0;
+      if (v > 0) income += v; else fines -= v;
+    }
+    return { income, fines, net: income - fines, exact: false };
+  }
   if (kind === "project") {
     const pid = scopeProjectId(s);
     let income = 0, fines = 0;
@@ -717,23 +831,68 @@ function totalsForScope(s) {
   return { income, fines, net, exact: !!detail };
 }
 
-/* ---------- 左栏:AI 账户 ---------- */
+/* ---------- 左栏:项目组 → 工号 ---------- */
 
-/* 行内只放账户本身:名字 + 净额。日期、笔数、职级、项目名一律不进左栏。 */
-function railRow(acct) {
-  const row = el("button", "rail-row");
+/* 行内只放主体本身 + 净额。日期、笔数、职级一律不进左栏;工号行额外给一行
+   「好评率 / 信誉 / 连击」—— 那是雇主决定下一单该给谁的依据,不是装饰。 */
+function railTeamRow(acct) {
+  const row = el("button", "rail-row rail-team");
   row.type = "button";
   row.dataset.scope = acctScope(acct.agent);
-  row.setAttribute("role", "listitem");
   const on = currentRailScope() === row.dataset.scope;
   row.setAttribute("aria-current", on ? "true" : "false");
   row.tabIndex = on ? 0 : -1;
 
   row.appendChild(el("span", "rail-agent", acct.agent));
   row.appendChild(el("span", "money rail-net " + moneyClass(acct.net), signedMoney(acct.net)));
-  row.setAttribute("aria-label",
-    t("openAria", { agent: acct.agent, n: acct.projects.length, net: money(acct.net) }));
+  row.setAttribute("aria-label", t("openTeamAria", {
+    agent: acct.agent,
+    n: acct.projects.length,
+    e: acct.employees.length,
+    net: money(acct.net),
+  }));
   return row;
+}
+
+function railEmpRow(acct, e) {
+  const row = el("button", "rail-row rail-emp");
+  row.type = "button";
+  row.dataset.scope = empScope(acct.agent, e.employee);
+  const on = currentRailScope() === row.dataset.scope;
+  row.setAttribute("aria-current", on ? "true" : "false");
+  row.tabIndex = on ? 0 : -1;
+
+  const main = el("div", "rail-emp-main");
+  main.appendChild(el("span", "rail-emp-id", empLabel(e.employee)));
+  const bits = [t("goodRateLabel") + " " + goodRateText(e)];
+  bits.push(t("reputationLabel") + " " + (e.reputation ?? 1).toFixed(2));
+  bits.push(t("streakLabel") + " " + (e.streak || 0));
+  main.appendChild(el("span", "rail-emp-meta", bits.join(" · ")));
+  row.appendChild(main);
+  row.appendChild(el("span", "money rail-net " + moneyClass(e.net || 0), signedMoney(e.net || 0)));
+  row.setAttribute("aria-label", t("openEmpAria", {
+    agent: acct.agent, emp: empLabel(e.employee), n: e.tasks || 0, net: money(e.net || 0),
+  }));
+  /* 新工号在半档价带起步 —— 悬停说明这是项目组还没账时的例外口径 */
+  if (e.team_fresh) row.title = t("teamFreshLabel");
+  return row;
+}
+
+/* 一个项目组 = 一条 listitem:项目组行 + 它名下的工号行。工号行不套卡片、不加背景,
+   靠缩进 + 发丝线分层;没工号的组只有项目组行,视觉上和普通账户一样。 */
+function railGroup(acct) {
+  const group = el("div", "rail-group");
+  group.setAttribute("role", "listitem");
+  group.dataset.active = railFocusAgent() === acct.agent ? "true" : "false";
+  group.appendChild(railTeamRow(acct));
+  if (acct.employees.length) {
+    const emps = el("div", "rail-emps");
+    emps.setAttribute("role", "group");
+    emps.setAttribute("aria-label", t("acctEmps"));
+    for (const e of acct.employees) emps.appendChild(railEmpRow(acct, e));
+    group.appendChild(emps);
+  }
+  return group;
 }
 
 /* 整条 rail 只留一个 tab 停靠点:当前账户行;没选中(全部)就停在「全部」 */
@@ -754,8 +913,14 @@ function renderRail() {
 
   const accounts = accountList();
   const cur = currentRailScope();
-  /* 轮询每 8s 跑一次:数据没变就整块不重建,免得打断键盘焦点 */
-  const sig = cur + "|" + accounts.map((x) => x.agent + ":" + x.net + ":" + x.projects.length).join("\x01");
+  /* 轮询每 8s 跑一次:数据没变就整块不重建,免得打断键盘焦点。
+     工号行的净额/信誉/连击也会变,所以 sig 里必须带上它们。 */
+  const sig = cur + "|" + accounts.map((x) =>
+    x.agent + ":" + x.net + ":" + x.projects.length + ":" +
+    x.employees.map((e) =>
+      e.employee + ":" + e.net + ":" + (e.reputation ?? 1) + ":" + (e.streak || 0) + ":" + (e.tasks || 0)
+    ).join("\x02")
+  ).join("\x01");
   const active = document.activeElement;
   const hadFocus = active && active.closest && active.closest(".rail-row") ? active.dataset.scope : null;
 
@@ -763,6 +928,7 @@ function renderRail() {
   rollMoney($("#railAllNet"), signedMoney(totals.net));
   $("#railAllSub").textContent = t("railAllSub", {
     n: accounts.length,
+    e: employeeList().length,
     m: taskList().reduce((acc, x) => acc + (x.entries || 0), 0),
   });
   $("#railCount").textContent = t("railCount", { n: accounts.length });
@@ -781,7 +947,7 @@ function renderRail() {
     return;
   }
 
-  for (const acct of accounts) list.appendChild(railRow(acct));
+  for (const acct of accounts) list.appendChild(railGroup(acct));
 
   /* 重建后把焦点还给原来那一行;没有的话给当前选中行 */
   const back = hadFocus ? list.querySelector('.rail-row[data-scope="' + hadFocus + '"]')
@@ -831,6 +997,9 @@ async function setScope(next) {
         scope = "all"; detail = null;
       }
     }
+  } else if (scopeKind(scope) === "emp") {
+    const e = scopeEmp(scope);
+    if (!employeeAlive(e.agent, e.employee)) scope = "all";
   } else if (scopeKind(scope) === "acct" && !findAccount(scopeAgent(scope))) {
     scope = "all";
   }
@@ -846,23 +1015,28 @@ function renderScopeHead() {
   const task = kind === "task" ? findTask(scopeTaskId(scope)) : null;
   const acct = kind === "acct" ? findAccount(scopeAgent(scope)) : null;
   const project = kind === "project" ? findProject(scopeProjectId(scope)) : null;
+  const empRef = kind === "emp" ? scopeEmp(scope) : null;
+  const emp = kind === "emp" ? findEmployeeGroup(empRef.agent, empRef.employee) : null;
   const totals = totalsForScope(scope);
 
   $("#scopeKicker").textContent = isAll
     ? t("scopeAllKicker")
     : kind === "acct" ? t("scopeAcctKicker")
+    : kind === "emp" ? t("scopeEmpKicker", { agent: empRef.agent || t("accountNone") })
     : kind === "project"
       ? t("scopeProjectKicker", { agent: project ? project.agent || t("accountNone") : t("accountNone") })
       : t("scopeTaskKicker", { agent: task ? task.assignee || t("accountNone") : t("accountNone") });
   $("#scopeTitle").textContent = isAll
     ? t("scopeAllTitle")
     : kind === "acct" ? (acct ? acct.agent : t("accountMissing"))
+    : kind === "emp" ? empLabel(empRef.employee)
     : kind === "project"
       ? (project ? projectDisplayName(project) : t("projectMissing"))
       : (task ? task.title || t("untitledTask") : t("taskMissing"));
   $("#scopeLede").textContent = isAll
     ? t("scopeAllLede")
     : kind === "acct" ? t("scopeAcctLede")
+    : kind === "emp" ? t("scopeEmpLede")
     : kind === "project" ? t("scopeProjectLede") : t("scopeTaskLede");
 
   const bar = $("#splitBar");
@@ -884,6 +1058,7 @@ function renderScopeHead() {
   }
   $("#splitNote").textContent = isAll ? t("splitNoteAll")
     : kind === "acct" ? t("splitNoteAcct")
+    : kind === "emp" ? t("splitNoteEmp", { n: emp ? emp.entries || 0 : 0 })
     : kind === "project" ? t("splitNoteProject", { n: project ? project.entries || 0 : 0 })
     : t("splitNoteOne", { n: (detail && detail.entries ? detail.entries.length : 0) });
 }
@@ -939,6 +1114,9 @@ function renderLedger() {
     box.appendChild(el("p", "empty do", t("ledgerEmptyDo")));
     return;
   }
+  /* 流水行只有 agent,工号要从任务上取(state.tasks 是全量,查得到);
+     手工调账没有 task_id,就不标工号 —— 它不算进任何人的分账。 */
+  const empOf = new Map(taskList().map((x) => [String(x.id), x.employee || ""]));
   for (const r of rows) {
     const row = el("div", "row");
     row.appendChild(el("span", "id", r.ts));
@@ -946,7 +1124,9 @@ function renderLedger() {
     const title = el("div", "title");
     title.appendChild(el("span", "", r.agent));
     const bits = [];
-    bits.push("#" + r.task_id);
+    const emp = r.task_id ? empOf.get(String(r.task_id)) : "";
+    if (emp) bits.push(t("employeeLabel") + " " + empLabel(emp));
+    if (r.task_id) bits.push("#" + r.task_id);
     if (r.verdict) bits.push(VERDICT_LABEL[r.verdict] ? VERDICT_LABEL[r.verdict][lang] : r.verdict);
     if (r.memo) bits.push(r.memo);
     title.appendChild(el("small", "", bits.join(" · ")));
@@ -1018,13 +1198,57 @@ function taskRow(task) {
   return row;
 }
 
+/* ---------- 右栏:单个项目组(钱包)与它的工号分账 ---------- */
+
+/* 工号行:一个分账口径。行内 = 工号 + 好评率/信誉/连击 + 任务数,右侧 = 分账净额。
+   写的是「分账」不是「余额」:钱只挂在项目组钱包上(core.employee_groups 是派生聚合)。 */
+function empRow(acct, e) {
+  const row = rowBtn("emp-row");
+  row.dataset.scope = empScope(acct.agent, e.employee);
+
+  const title = el("div", "title");
+  title.appendChild(el("span", "", empLabel(e.employee)));
+  const bits = [t("tasksInLabel", { n: e.tasks || 0 }),
+    t("goodRateLabel") + " " + goodRateText(e),
+    t("reputationLabel") + " " + (e.reputation ?? 1).toFixed(2)];
+  if (e.streak) bits.push(t("streakLabel") + " " + e.streak);
+  if (e.team_fresh) bits.push(t("teamFreshLabel"));
+  title.appendChild(el("small", "", bits.join(" · ")));
+  row.appendChild(title);
+
+  row.appendChild(el("span", "money " + moneyClass(e.net || 0), signedMoney(e.net || 0)));
+  row.setAttribute("aria-label", t("openEmpAria", {
+    agent: acct.agent, emp: empLabel(e.employee), n: e.tasks || 0, net: money(e.net || 0),
+  }));
+  row.addEventListener("click", () => setScope(row.dataset.scope));
+  return row;
+}
+
 function renderAccount() {
+  if (scopeKind(scope) === "emp") { renderEmployee(); return; }
+  $("#empHead").innerHTML = "";
+  $("#acctProjectsSec").hidden = false;
+  $("#empTaskSec").hidden = true;
+
   const box = $("#acctProjectRows");
   const strayBox = $("#acctStrayRows");
   const strayHead = $("#acctStrayHead");
   const acct = findAccount(scopeAgent(scope));
   const ps = projectsOf(acct);
   const strays = strayTasksOf(acct);
+  const emps = acct ? acct.employees : [];
+
+  /* 工号分账排在项目前面:雇主先看「谁赚到钱」,再看活是怎么切分的 */
+  $("#acctEmpSec").hidden = false;
+  $("#acctEmpCount").textContent = t("acctEmpCount", { n: emps.length });
+  const empBox = $("#acctEmpRows");
+  empBox.innerHTML = "";
+  if (!emps.length) {
+    empBox.appendChild(el("div", "empty", t("acctNoEmps")));
+  } else {
+    for (const e of emps) empBox.appendChild(empRow(acct, e));
+  }
+
   $("#acctProjectCount").textContent = t("acctProjectCount", { n: ps.length });
   box.innerHTML = "";
   if (!ps.length) {
@@ -1042,6 +1266,92 @@ function renderAccount() {
     for (const task of strays) strayBox.appendChild(taskRow(task));
   } else {
     strayHead.hidden = true;
+  }
+}
+
+/* 工号视图:这个工号在这套账里的分账。钱不在这里 —— 它只是把项目组的流水
+   按 employee 切开,所以摘要卡写「分账净额」,项目行也不出现(直接看任务)。 */
+function renderEmployee() {
+  const head = $("#empHead");
+  head.innerHTML = "";
+  const { agent, employee } = scopeEmp(scope);
+  const acct = findAccount(agent);
+  const g = findEmployeeGroup(agent, employee);
+
+  $("#acctEmpSec").hidden = true;
+  $("#acctProjectsSec").hidden = true;
+  $("#acctStrayHead").hidden = true;
+  $("#empTaskSec").hidden = false;
+
+  const box = $("#empTaskRows");
+  box.innerHTML = "";
+  $("#empTaskCount").textContent = "";
+
+  if (!acct) {
+    head.appendChild(el("div", "empty", t("accountMissing")));
+    $("#empTaskTitle").textContent = t("empTasks");
+    return;
+  }
+
+  const nav = el("div", "detail-nav");
+  const back = el("button", "btn btn-compact btn-ghost", t("backToAcct", { agent }));
+  back.type = "button";
+  back.addEventListener("click", () => setScope(acctScope(agent)));
+  nav.appendChild(back);
+  const toAll = el("button", "btn btn-compact btn-ghost", t("backToAll"));
+  toAll.type = "button";
+  toAll.addEventListener("click", () => setScope("all"));
+  nav.appendChild(toAll);
+  head.appendChild(nav);
+
+  const totals = totalsForScope(scope);
+  const card = el("div", "review-card");
+  const main = el("div", "review-main");
+  const title = el("p", "review-title");
+  title.appendChild(el("span", "", empLabel(employee)));
+  title.appendChild(el("span", "review-cat", t("employeeLabel")));
+  main.appendChild(title);
+
+  const meta = el("p", "meta");
+  meta.appendChild(el("span", "", t("scopeEmpKicker", { agent }) + " · "));
+  meta.appendChild(el("b", "", g ? t("tasksInLabel", { n: g.tasks || 0 }) : "—"));
+  if (g) {
+    meta.appendChild(el("span", "", " · " + t("goodRateLabel") + " "));
+    meta.appendChild(el("b", "", goodRateText(g)));
+    meta.appendChild(el("span", "", " · " + t("reputationLabel") + " "));
+    meta.appendChild(el("b", "", (g.reputation ?? 1).toFixed(2)));
+    meta.appendChild(el("span", "", " · " + t("streakLabel") + " "));
+    meta.appendChild(el("b", "", String(g.streak || 0)));
+    if (g.team_fresh) meta.appendChild(el("span", "", " · " + t("teamFreshLabel")));
+  }
+  if (g && g.last_ts) {
+    meta.appendChild(el("span", "", " · " + t("lastActivity") + " "));
+    meta.appendChild(el("b", "", g.last_ts));
+  }
+  main.appendChild(meta);
+  card.appendChild(main);
+
+  const right = el("div", "");
+  const big = el("div", "money money-big " + moneyClass(totals.net));
+  big.dataset.splitKey = "net";
+  right.appendChild(big);
+  right.appendChild(el("div", "money-sub",
+    t("incomeLabel") + " " + money(totals.income) + " / "
+    + t("finesLabel") + " " + money(totals.fines) + " / " + t("netLabel")));
+  card.appendChild(right);
+  rollMoney(big, signedMoney(totals.net));
+  rollMoney($("#splitBar .split-num[data-split-key='net']"), signedMoney(totals.net));
+  head.appendChild(card);
+
+  const tasks = taskList().filter(
+    (x) => x.assignee === agent && (x.employee || "") === employee)
+    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))
+      || String(b.id).localeCompare(String(a.id)));
+  $("#empTaskCount").textContent = t("empTaskCount", { n: tasks.length });
+  if (!tasks.length) {
+    box.appendChild(el("div", "empty", t("empNoTasks")));
+  } else {
+    for (const task of tasks) box.appendChild(taskRow(task));
   }
 }
 
@@ -1247,6 +1557,10 @@ function renderDetail() {
   const when = el("b", "", task.created_at || task.claimed_at || "—");
   meta.appendChild(when);
   if (task.status) meta.appendChild(el("span", "", " · " + t("statusLabel") + " " + el("b", "", task.status).textContent));
+  if (task.employee) {
+    meta.appendChild(el("span", "", " · " + t("employeeLabel") + " "));
+    meta.appendChild(el("b", "", empLabel(task.employee)));
+  }
   if (task.desc) meta.appendChild(el("span", "", " · " + task.desc));
   main.appendChild(meta);
   card.appendChild(main);
@@ -1493,12 +1807,13 @@ async function loadState() {
     authLocked = false;
     const lb = document.querySelector(".locked-banner");
     if (lb) lb.remove();
-    /* 选中的范围没了就退回「全部」:账户没了退 acct,项目没了退 project,
-       任务没了退 task —— 三种 kind 各自查自己的实体,别互相串门。 */
+    /* 选中的范围没了就退回「全部」:账户没了退 acct,工号没了退 emp,
+       项目没了退 project,任务没了退 task —— 三种 kind 各自查自己的实体,别互相串门。 */
     const kind = scopeKind(scope);
     const alive = kind === "all"
       ? true
       : kind === "acct" ? !!findAccount(scopeAgent(scope))
+      : kind === "emp" ? employeeAlive(scopeEmp(scope).agent, scopeEmp(scope).employee)
       : kind === "project" ? !!findProject(scopeProjectId(scope))
       : !!findTask(scopeTaskId(scope));
     if (!alive) { scope = "all"; detail = null; localStorage.setItem(SCOPE_KEY, "all"); }
@@ -1547,13 +1862,14 @@ function render() {
   syncRules();   /* 验收标准在设置弹窗里,跟核算范围无关,每轮都同步一次 */
   const kind = scopeKind(scope);
   $("#scopeAll").hidden = kind !== "all";
-  $("#scopeAcct").hidden = kind !== "acct";
+  /* 账户视图与工号视图共用同一块面板容器:工号只是账户的一个下钻口径 */
+  $("#scopeAcct").hidden = kind !== "acct" && kind !== "emp";
   $("#scopeProject").hidden = kind !== "project";
   $("#scopeOne").hidden = kind !== "task";
   if (kind === "all") {
     renderRank();
     renderLedger();
-  } else if (kind === "acct") {
+  } else if (kind === "acct" || kind === "emp") {
     renderAccount();
   } else if (kind === "project") {
     renderProject();

@@ -102,9 +102,11 @@ class WebuiTest(unittest.TestCase):
         status, body = self.get("/")
         self.assertEqual(status, 200)
         self.assertIn(b'lang="en"', body)                    # 默认英文版,可切中文
-        self.assertIn("AI accounts".encode(), body)          # 左栏标题:只列 AI 账户
+        self.assertIn("AI teams".encode(), body)          # 左栏标题:只列项目组(钱包)
         self.assertIn(b'id="railAll"', body)                 # 聚合行
-        self.assertIn(b'id="scopeAcct"', body)               # 单账户视图(默认 hidden)
+        self.assertIn(b'id="scopeAcct"', body)               # 单项目组视图(默认 hidden)
+        self.assertIn(b'id="acctEmpSec"', body)              # 项目组视图下的工号分账(默认 hidden)
+        self.assertIn(b'id="empTaskSec"', body)              # 工号视图的任务列表(默认 hidden)
         self.assertIn(b'id="scopeProject"', body)            # 项目(会话分组)视图(默认 hidden)
         self.assertIn(b'id="delTask"', body)                 # 任务视图里的危险操作
         self.assertIn(b'id="delProjectGroup"', body)         # 项目视图里的整组删除
@@ -120,6 +122,36 @@ class WebuiTest(unittest.TestCase):
         self.assertIn("wallets", data)
         self.assertIn("ledger", data)
         self.assertIn("board", data)
+
+    def test_state_includes_employee_groups(self):
+        """两级身份:`/api/state` 要带项目组名下的工号分账,前端左栏才画得出第二层。"""
+        m = webui.Handler.m
+        alpha = m.start_work("team-9", "甲的活", 10000, employee="alpha")
+        beta = m.start_work("team-9", "乙的活", 10000, employee="beta")
+        m.start_work("team-9", "没编号的活", 10000)   # 工号空 → 未编号桶
+        m.settle_task(alpha["id"], 500)
+        m.settle_task(beta["id"], -200)
+        status, body = self.get("/api/state")
+        self.assertEqual(status, 200)
+        emps = json.loads(body)["employees"]
+        team = [e for e in emps if e["agent"] == "team-9"]
+        self.assertTrue(team)
+        by = {e["employee"]: e for e in team}
+        self.assertEqual(by["alpha"]["net"], 500)
+        self.assertEqual(by["beta"]["net"], -200)
+        self.assertEqual(by[""]["net"], 0)   # 未编号桶也在列表里
+        # 工号行需要的字段齐备,前端不用二次请求
+        for e in team:
+            for k in ("tasks", "goods", "bads", "entries", "good_rate",
+                      "streak", "team_fresh", "reputation"):
+                self.assertIn(k, e)
+
+    def test_tasks_carry_employee(self):
+        """任务列表行带工号,前端才能把某条流水/账户高亮到对应工号。"""
+        status, body = self.get("/api/state")
+        tasks = json.loads(body)["tasks"]
+        self.assertTrue(all("employee" in t for t in tasks))
+        self.assertIn("alpha", {t["employee"] for t in tasks})
 
     def test_state_requires_key(self):
         """账本数据不再公开可读:无密钥/错密钥一律 401,静态壳页照常开放。"""

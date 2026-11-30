@@ -74,7 +74,11 @@ CREATE TABLE IF NOT EXISTS tasks (
     created_at   TEXT NOT NULL,
     claimed_at   TEXT,
     submitted_at TEXT,
-    settled_at   TEXT
+    settled_at   TEXT,
+    -- 员工编号(工号):显式声明优先,没声明退回 session id;'' = 未编号桶。
+    -- 钱仍只挂 wallets(agent)(= 项目组总账),employee 只是派生「分账」的依据,
+    -- 所以它跟 project_id 一样**不在** LEDGER_SEAL_FIELDS 里,老封条不会作废。
+    employee     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 
@@ -180,8 +184,20 @@ class Store:
                         "SELECT id FROM projects WHERE agent=? AND session='')"
                         " WHERE assignee=? AND project_id IS NULL",
                         (agent, agent))
+            # 旧库迁移:tasks 补 employee(员工编号)。回填口径跟老数据的语义一致:
+            # 「谁在干」就是它所属项目的 session(那时没有独立工号概念),
+            # 未归组桶(session='')的任务落进「未编号」员工。纯元数据,封条不重算。
+            if "employee" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN employee TEXT NOT NULL DEFAULT ''")
+                conn.execute(
+                    "UPDATE tasks SET employee=COALESCE(("
+                    "SELECT p.session FROM projects p WHERE p.id=tasks.project_id),'')"
+                    " WHERE employee=''")
             # project_id 不挂外键约束:删项目由 core 显式连带删任务,不留悬空引用
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id)")
+            # 分账查询的主路径:按 (项目组, 工号) 扫任务
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_employee"
+                         " ON tasks(assignee, employee)")
             # 回填(幂等):同一任务下按写入顺序配对未关联的流水/结算单
             # —— 两者在同一事务里成对写入,顺序天然一致
             nulls = conn.execute(
