@@ -5,7 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from aimoney.core import AImoney, CoreError, fmt, parse_money, level_of
+from aimoney.core import (AImoney, CoreError, MAX_TAGS, fmt, level_of,
+                          parse_money)
 from aimoney.money import parse_signed
 
 
@@ -354,6 +355,179 @@ class AuditTest(unittest.TestCase):
         conn.commit()
         conn.close()
         self.assertFalse(self.m.audit()["ok"])
+
+
+class FinishWorkTest(unittest.TestCase):
+    """交活留痕:纯审计痕迹 —— 不动钱、不动 status,不能替别人交活。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = AImoney(Path(self.tmp.name) / "t.db")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_finish_records_columns_only(self):
+        t = self.m.start_work("coder", "导出按钮", 60000, category="功能")
+        r = self.m.finish_work(t["id"], "coder", "改了 cli.py;跑过 unittest",
+                               "aimoney/cli.py:cmd_export", "好")
+        self.assertEqual(r["self_grade"], "good")
+        self.assertEqual(r["entries"], 0)
+        self.assertFalse(r["settled"])
+        got = self.m.task(t["id"])
+        self.assertEqual(got["submission"], "改了 cli.py;跑过 unittest")
+        self.assertEqual(got["deliverable"], "aimoney/cli.py:cmd_export")
+        self.assertEqual(got["self_grade"], "good")
+        self.assertIsNotNone(got["submitted_at"])
+        # 状态与钱都不动
+        self.assertEqual(got["status"], "claimed")
+        self.assertEqual(self.m.wallet("coder")["balance"], 0)
+
+    def test_finish_requires_summary_and_rejects_other_agent(self):
+        t = self.m.start_work("coder", "导出按钮", 60000)
+        with self.assertRaises(CoreError):
+            self.m.finish_work(t["id"], "coder", "  ")
+        with self.assertRaises(CoreError) as ctx:
+            self.m.finish_work(t["id"], "someone-else", "替别人交活")
+        self.assertIn("不是你的账户", str(ctx.exception))
+        with self.assertRaises(CoreError):
+            self.m.finish_work(999, "coder", "空气任务")
+
+    def test_self_grade_aliases_and_rejects_junk(self):
+        t = self.m.start_work("coder", "导出按钮", 60000)
+        for raw, want in (("GOOD", "good"), ("一般", "ok"), ("砸了", "bad")):
+            self.assertEqual(self.m.finish_work(t["id"], "coder", "自述", None, raw)["self_grade"], want)
+        self.assertEqual(self.m.finish_work(t["id"], "coder", "自述")["self_grade"], None)
+        with self.assertRaises(CoreError):
+            self.m.finish_work(t["id"], "coder", "自述", None, "满分")
+
+
+class TagsTest(unittest.TestCase):
+    """结构化扣分/表扬标签:进 ledger.tags(不进封条),AI 侧只读回看。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = AImoney(Path(self.tmp.name) / "t.db")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_settle_stores_and_echoes_tags(self):
+        self.m.start_work("coder", "导出按钮", 60000)
+        r = self.m.settle_task(1, 20000, "干得好", "boss", tags=["文档", "风格"])
+        self.assertEqual(r["tags"], ["文档", "风格"])
+        row = self.m.store.q1("SELECT tags FROM ledger WHERE id=?", (r["ledger_id"],))
+        self.assertEqual(row["tags"], "文档,风格")
+
+    def test_tags_normalised_dedup_capped(self):
+        self.m.start_work("coder", "导出按钮", 60000)
+        # 逗号串写法 + 中文逗号 + 去重 + ASCII 小写归一
+        r = self.m.settle_task(1, 10000, "x", "boss", tags="Bug, bug,超范围")
+        self.assertEqual(r["tags"], ["Bug", "超范围"])
+        # 超过上限只截断(不报错:雇主手滑不至于把记账整个挡掉)
+        r2 = self.m.settle_task(1, 10000, "y", "boss",
+                                tags=["bug", "超范围", "未测试", "风格", "文档", "太慢", "越权", "重复"])
+        self.assertEqual(len(r2["tags"]), MAX_TAGS)
+        # 过长的标签直接拒 —— 标签是元数据,不是备忘录
+        self.m.start_work("coder2", "另一个活", 60000)
+        with self.assertRaises(CoreError):
+            self.m.settle_task(2, 100, "标签写太长了", "boss",
+                               tags=["这条标签超过了十二个字符了"])
+
+    def test_edit_entry_keeps_tags_when_omitted(self):
+        self.m.start_work("coder", "导出按钮", 60000)
+        r = self.m.settle_task(1, 20000, "干得好", "boss", tags=["文档"])
+        kept = self.m.edit_entry(r["ledger_id"], 25000, "改金额")
+        self.assertEqual(kept["tags"], ["文档"])
+        cleared = self.m.edit_entry(r["ledger_id"], 25000, "清空标签", tags=[])
+        self.assertEqual(cleared["tags"], [])
+        swapped = self.m.edit_entry(r["ledger_id"], 25000, "换标签", tags=["bug"])
+        self.assertEqual(swapped["tags"], ["bug"])
+
+    def test_adjust_entry_has_no_tags(self):
+        """手工调账不挂任务,不参与标签统计。"""
+        self.m.adjust("coder", 1000, "补发奖金")
+        row = self.m.store.q1("SELECT tags FROM ledger WHERE kind='adjust'")
+        self.assertEqual(row["tags"], "")
+
+
+class RetroTest(unittest.TestCase):
+    """my_retro:报价 vs 实收、好评率、标签频次、交活→记账的等待时长。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = AImoney(Path(self.tmp.name) / "t.db")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_empty_retro(self):
+        r = self.m.my_retro("nobody")
+        self.assertEqual(r["categories"], [])
+        self.assertEqual(r["tags"], [])
+        self.assertIsNone(r["overall"]["ratio"])
+
+    def test_aggregates_categories_and_tags(self):
+        a = self.m.start_work("coder", "写导出", 60000, category="功能")
+        b = self.m.start_work("coder", "修乱码", 40000, category="修复")
+        self.m.finish_work(a["id"], "coder", "导出完成", "cli.py", "good")
+        self.m.settle_task(a["id"], 50000, "不错", "boss", tags=["文档"])
+        self.m.finish_work(b["id"], "coder", "修了但没测", "core.py", "ok")
+        self.m.settle_task(b["id"], -20000, "又崩了", "boss", tags=["bug", "未测试"])
+        self.m.settle_task(b["id"], -10000, "还是崩", "boss", tags=["bug"])
+
+        r = self.m.my_retro("coder")
+        by = {c["category"]: c for c in r["categories"]}
+        self.assertEqual(by["功能"]["net"], 50000)
+        self.assertEqual(by["功能"]["ratio"], 50000 / 60000)
+        self.assertEqual(by["功能"]["good_rate"], 1.0)
+        self.assertEqual(by["修复"]["net"], -30000)
+        self.assertEqual(by["修复"]["good_rate"], 0.0)
+        self.assertEqual(r["tags"][0][0], "bug")   # 频次最高的排前面
+        self.assertEqual(r["tags"][0][1], 2)
+
+    def test_wait_h_ignores_entries_before_delivery(self):
+        """没交活的账户不该污染平均等待:wait_h 只在「交活后才记账」的流水上求均值。"""
+        t = self.m.start_work("coder", "活", 60000, category="其他")
+        self.m.settle_task(t["id"], 10000, "先记一笔(没交活)", "boss")
+        r = self.m.my_retro("coder")
+        self.assertIsNone(r["overall"]["wait_h"])
+        self.assertEqual(r["categories"][0]["waited"], 0)
+
+    def test_pending_lists_delivered_unsettled(self):
+        t = self.m.start_work("coder", "交完没人结账", 60000)
+        self.m.finish_work(t["id"], "coder", "交活了", None, "good")
+        r = self.m.my_retro("coder")
+        self.assertEqual([p["id"] for p in r["pending"]], [t["id"]])
+        self.m.settle_task(t["id"], 10000, "结掉了", "boss")
+        self.assertEqual(self.m.my_retro("coder")["pending"], [])
+
+
+class HouseRulesTest(unittest.TestCase):
+    """验收标准:存在 meta 表里,空串/清空都不该留下脏数据。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = AImoney(Path(self.tmp.name) / "t.db")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_set_read_clear(self):
+        self.assertEqual(self.m.house_rules(), "")
+        self.assertEqual(self.m.set_house_rules("必须跑 unittest\n不许动 www/"),
+                         "必须跑 unittest\n不许动 www/")
+        self.assertEqual(self.m.house_rules(), "必须跑 unittest\n不许动 www/")
+        self.assertEqual(self.m.set_house_rules("  \n  "), "")
+        self.assertEqual(self.m.house_rules(), "")
+        self.assertIsNone(self.m.store.q1("SELECT value FROM meta WHERE key='house_rules'"))
+
+    def test_overwrite_and_truncate(self):
+        self.m.set_house_rules("旧标准")
+        self.m.set_house_rules("新标准")
+        self.assertEqual(self.m.house_rules(), "新标准")
+        long = "x" * 5000
+        self.assertEqual(len(self.m.set_house_rules(long)), 4000)
 
 
 if __name__ == "__main__":

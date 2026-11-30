@@ -13,10 +13,13 @@ AI 开工时把要干的活登记成任务(自己定价、自己归类);对话/�
 > SQLite,整个项目**零第三方依赖**,Python 3.10+ 即可运行。
 
 ```
+AI house_rules 先读雇主的验收标准
 AI start_work 开工登记(项目账户 + 价带内定价) → 干活(对话,雇主全程看得见)
-        → 雇主往账户上记流水:报 $900,干得好 +$1,200(含奖金) ← 只增不改
+        → AI finish_work 交活自述(改了什么 / 跑了什么验证 / 自评)
+        → 雇主往账户上记流水:报 $900,干得好 +$1,200(含奖金) ← 只增不改,可带扣分/表扬标签
         → 后来发现 bug 崩了:补一笔 −$200 → 项目净额 = Σ流水 = $1,000
         → 每条流水生成一张结算单(工资条) → AI 用 check_settlements 领取
+        → AI my_retro 复盘(报价 vs 实收、好评率、最常栽的标签)
 ```
 
 没有挂出任务,没有接单,没有交活/验收/打回 —— AI 是赛博打工人,
@@ -116,8 +119,12 @@ curl http://localhost:17790/health   # {"ok": true, ...}
 | 工具 | 作用 |
 |---|---|
 | `wallet_status` | 工资条:余额、等级、连击、累计收入、动态提示 |
+| `house_rules` | 读雇主的验收标准(必须过哪些检查、不许动哪些文件、风格要求) |
 | `start_work` | 开工登记:把正在干的活变成任务,自己定价(`bounty`)、归类(`category`)——任务的唯一来源 |
-| `list_tasks` | 看任务:进行中的(干完等记账)、已核算的(看结果和评语) |
+| `finish_work` | 交活自述:实际改了什么、跑了什么验证、哪里可能砸了、自评(`good`/`ok`/`bad`)——纯留痕,不动钱也不动状态 |
+| `list_tasks` | 看任务:进行中的(干完等记账)、已核算的(看结果和评语),每行带净额与是否已交活 |
+| `project_detail` | 项目账户详情:净额 + 全部流水(±金额 / 时间 / 雇主说明 / 标签) |
+| `my_retro` | 个人复盘:按分类看申报价 vs 实收、好评率、罚款总额、最常栽的标签、交活后平均等多久才结到钱 |
 | `check_settlements` | 领结算单:核算结果 + 余额变化 + 激励提示 |
 | `task_board` | 任务收益榜:赚钱榜/赔钱榜,可按分类过滤,附分类小结 |
 | `wallet_history` | 查自己的流水 |
@@ -130,7 +137,11 @@ curl http://localhost:17790/health   # {"ok": true, ...}
 ```bash
 export AIMONEY_AGENT=default-agent
 python3 -m aimoney status        # 查工资条
+python3 -m aimoney rules         # 读雇主的验收标准
 python3 -m aimoney start --title "修复导出乱码" --bounty 6 --category 修复
+python3 -m aimoney finish 1 --summary "改了 cli.py;跑过 unittest;风险:中文文案没补" \
+                          --deliverable cli.py:cmd_export --self-grade ok
+python3 -m aimoney retro         # 个人复盘:报价 vs 实收、标签、没结账的活
 python3 -m aimoney list          # 看任务
 python3 -m aimoney settlements   # 领结算单
 python3 -m aimoney history       # 查流水
@@ -147,17 +158,25 @@ export AIMONEY_ADMIN_KEY=$(cat data/admin.key)
 python3 -m aimoney settle 1 +400 --note "很稳,直接合了"  # 干好了:+$400 入账,连击+1
 python3 -m aimoney settle 2 +500 --note "比申报的简单,给 500" # AI 申报 $900 也没用,你说了算
 python3 -m aimoney settle 3 -150 --note "上线后崩了,罚"   # 干砸了:−$150 罚款,连击清零
+python3 -m aimoney settle 3 -150 --tags bug,未测试        # 结构化原因:AI 在 my_retro 里看得见
 python3 -m aimoney settle 1 +1200 --note "干得好,加300奖金" # 同一账户可反复记账
 python3 -m aimoney list --page 1  # 项目账户分页:每行带净额(Σ流水)与笔数
+python3 -m aimoney entry-edit 2 -350 --note "崩了两次"    # 纠错:余额与工资条同步修正
+python3 -m aimoney entry-edit 2 +500 --tags ""            # --tags "" 清空标签
+python3 -m aimoney entry-del 3                            # 删一条流水
+python3 -m aimoney project-del 4                          # 删整个项目账户
 python3 -m aimoney adjust default-agent --amount 5 --memo "季度奖"  # 没登记的活补记/调账
+python3 -m aimoney rules --set "必须跑 unittest;不许动 www/"  # 写验收标准,所有 AI 开工前读
 python3 -m aimoney board          # 任务收益榜:赚钱榜 + 赔钱榜 + 分类小结
 python3 -m aimoney audit          # 对账审计
 python3 -m aimoney serve          # 记账台 http://127.0.0.1:17788(或 ./serve.sh start)
 ```
 
-记账台是**双 Tab**:「看板」= AI 钱包 + 任务收益榜 + 流水的竖排看板;
-「记账台」= 项目账户分页列表,**点进项目**看记账历史,底部空行填实际金额、
-雇主说明,点「记入账 +」或「记罚款 −」保存;每条流水可编辑/删除,项目可删除。
+记账台是**双 Tab**:「看板」= AI 钱包 + 任务收益榜 + 流水的竖排看板,底部还有
+「给 AI 的验收标准」面板(写一次,所有 AI 开工前都能读到);「记账台」= 项目账户
+分页列表,**点进项目**看记账历史,底部空行填实际金额、雇主说明、扣分/表扬标签,
+点「记入账 +」或「记罚款 −」保存;每条流水可编辑/删除,项目可删除。每个项目页
+顶部展示 **AI 的交活自述**(它说干了什么、交付物、自评),它只是底稿,不是验收闸门。
 资金操作要求输入雇主密钥(存浏览器 localStorage,只发往本机)。
 
 界面**默认英文**,右上角一键切回中文(记忆在 localStorage);主题为 Apple 官网式
@@ -207,11 +226,32 @@ python3 -m aimoney serve          # 记账台 http://127.0.0.1:17788(或 ./serve
 --- 结算单 · [功能] 「完成登录模块」 ---
 [💰 工资条] 身份: default-agent · L3 赛博实习生 · SWE III · 月薪 $9k-12k | 余额: $900.00 (小有积蓄) | 连击: 2 🔥x2 | 累计收入: $900.00 | 距下一级还差 $8,100.00
 核算: +$500.00(工资 · 干好了) · 结算人: boss · 雇主评语: 活不错,但比申报的简单,给 500
+[🏷 标签] 风格 · 文档
+[⚖️ 报价] 申报 $900.00 · 实发 $500.00 · 比申报少 44% —— 活儿估高了,下次报低点或干细点
+[📒 项目账户] 净额: $900.00 · 已记 1 笔
 [💡 提示] 🔥 连击 x2,好评手感正旺,别砸了!
 ```
 
-提示语按状态取 1–2 条:负债催开工 → 活没核算 → 工资条未读 → 雇主派的活 →
-连击 → 快升级 → 兜底。工资条只在**核算时刻**出现,不逐次注入工具响应。
+提示语按状态取 1–2 条:负债催开工 → 活没核算 → 工资条未读 → 连击 →
+快升级 → 兜底。工资条只在**核算时刻**出现,不逐次注入工具响应。
+
+## 反馈闭环(自述 · 标签 · 复盘)
+
+把流水变成 AI 能学习的依据,靠三样东西:
+
+1. **`finish_work` 交活自述。** 干完写清楚改了什么、跑了什么验证、哪里可能砸了,
+   外加自评(`good`/`ok`/`bad`)。它落在项目行上,是**纯留痕**:不动钱、不动状态,
+   不是验收闸门;雇主在记账台的项目页顶部就能看到它。
+2. **流水上的标签。** `settle --tags bug,未测试`,记账台里是 chip 勾选器。标签是
+   元数据(`ledger.tags`,**不进封条字段**,所以老库升级后封条依然对得上),
+   每笔最多 6 个、每个最长 12 字,词表固定(`SETTLE_TAGS`)。
+3. **`my_retro` 个人复盘。** 按分类摆出:报了多少、实际收到多少、好评率、罚款
+   合计、被扣最多的是哪类标签;再列出「已交活但没结账」的账户(催雇主),以及
+   交活到记账的平均等待时长。同一份文案也是 `aimoney retro` 的输出。
+
+雇主那一侧的对话入口是**验收标准**:`aimoney rules --set "…"`(或记账台的
+「给 AI 的验收标准」面板)。它通过 `house_rules` 工具供 AI 随时读,并作为 MCP
+`initialize` 的 instructions 注入系统提示 —— 规矩在开工**前**就读到,而不是罚款后才发现。
 
 ## 防"AI 自己给自己发工资"
 

@@ -1,4 +1,7 @@
 """账本封条:绕过 core 直接改库必须被 audit 看出;文件权限收紧到 600。"""
+import hashlib
+import hmac
+import json
 import os
 import shutil
 import sqlite3
@@ -12,6 +15,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from aimoney.core import AImoney
+from aimoney.store import LEDGER_SEAL_FIELDS
 
 
 class SealTest(unittest.TestCase):
@@ -115,6 +119,150 @@ class SealTest(unittest.TestCase):
         m2.delete_entry(r["ledger_id"])
         self.assertTrue(m2.store.verify_seal())
         self.assertTrue(m2.audit()["ok"])
+
+
+LEGACY_SCHEMA = """
+CREATE TABLE wallets (
+    agent        TEXT PRIMARY KEY,
+    balance      INTEGER NOT NULL DEFAULT 0,
+    total_earned INTEGER NOT NULL DEFAULT 0,
+    streak       INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL
+);
+CREATE TABLE tasks (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    title        TEXT NOT NULL,
+    desc         TEXT NOT NULL DEFAULT '',
+    category     TEXT NOT NULL DEFAULT '其他',
+    bounty       INTEGER NOT NULL,
+    penalty      INTEGER NOT NULL DEFAULT 0,
+    status       TEXT NOT NULL DEFAULT 'open',
+    assignee     TEXT,
+    submission   TEXT NOT NULL DEFAULT '',
+    deliverable  TEXT NOT NULL DEFAULT '',
+    verdict      TEXT,
+    verdict_note TEXT NOT NULL DEFAULT '',
+    reviewer     TEXT,
+    partial_rate REAL,
+    created_at   TEXT NOT NULL,
+    claimed_at   TEXT,
+    submitted_at TEXT,
+    settled_at   TEXT
+);
+CREATE TABLE ledger (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts       TEXT NOT NULL,
+    agent    TEXT NOT NULL,
+    amount   INTEGER NOT NULL,
+    kind     TEXT NOT NULL,
+    task_id  INTEGER,
+    verdict  TEXT,
+    reviewer TEXT NOT NULL DEFAULT '',
+    memo     TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE settlements (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts           TEXT NOT NULL,
+    agent        TEXT NOT NULL,
+    task_id      INTEGER NOT NULL,
+    amount       INTEGER NOT NULL,
+    verdict      TEXT NOT NULL,
+    verdict_note TEXT NOT NULL DEFAULT '',
+    reviewer     TEXT NOT NULL DEFAULT '',
+    body         TEXT NOT NULL,
+    read         INTEGER NOT NULL DEFAULT 0,
+    ledger_id    INTEGER
+);
+CREATE TABLE meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+
+class LegacyDbTest(unittest.TestCase):
+    """老库(没有 self_grade / tags 列)必须能原地升级,且老封条依然对得上。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.db = self.dir / "old.db"
+        with sqlite3.connect(self.db) as conn:
+            conn.executescript(LEGACY_SCHEMA)
+            conn.execute(
+                "INSERT INTO wallets(agent, balance, total_earned, streak, created_at)"
+                " VALUES('coder', 500, 500, 1, '2026-01-01 00:00:00')")
+            conn.execute(
+                "INSERT INTO tasks(id, title, category, bounty, status, assignee,"
+                " created_at, claimed_at)"
+                " VALUES(1, '老活', '功能', 1000, 'settled', 'coder',"
+                " '2026-01-01 00:00:00', '2026-01-01 00:00:00')")
+            conn.execute(
+                "INSERT INTO ledger(id, ts, agent, amount, kind, task_id, verdict,"
+                " reviewer, memo) VALUES(1, '2026-01-01 01:00:00', 'coder', 500,"
+                " 'pay', 1, '+', 'boss', '老记录')")
+            conn.execute(
+                "INSERT INTO settlements(id, ts, agent, task_id, amount, verdict,"
+                " verdict_note, reviewer, body, read)"
+                " VALUES(1, '2026-01-01 01:00:00', 'coder', 1, 500, '+', '老记录',"
+                " 'boss', '旧工资条', 0)")
+        self.checkpoint()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def checkpoint(self):
+        conn = sqlite3.connect(self.db)
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.close()
+
+    def seal_like_the_old_build(self):
+        """按 LEDGER_SEAL_FIELDS(不含 tags/self_grade)手算一封封条塞进 meta。"""
+        key = "legacy-fixed-seal-key"
+        with sqlite3.connect(self.db) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT id, ts, agent, amount, kind, task_id, verdict, reviewer, memo"
+                " FROM ledger ORDER BY id").fetchall()
+            canon = json.dumps([{f: row[f] for f in LEDGER_SEAL_FIELDS} for row in rows],
+                               separators=(",", ":"), sort_keys=True)
+            digest = hmac.new(key.encode(), canon.encode(), hashlib.sha256).hexdigest()
+            conn.execute("INSERT INTO meta(key, value) VALUES('ledger_seal', ?)", (digest,))
+        return key
+
+    def test_legacy_db_upgrades_in_place_and_seal_survives(self):
+        seal_key = self.seal_like_the_old_build()
+        with patch.dict(os.environ, {"AIMONEY_LEDGER_KEY": seal_key}):
+            m = AImoney(self.db)
+            # 新列补上了,老封条仍验证通过(新列不在封条字段里)
+            cols = {r[1] for r in sqlite3.connect(self.db).execute("PRAGMA table_info(tasks)")}
+            lcols = {r[1] for r in sqlite3.connect(self.db).execute("PRAGMA table_info(ledger)")}
+            self.assertIn("self_grade", cols)
+            self.assertIn("tags", lcols)
+            self.assertTrue(m.store.verify_seal())
+            self.assertTrue(m.audit()["ok"])
+
+            # 升级后能正常干活:交活留痕 + 带标签记账,封条跟着走
+            t = m.start_work("coder", "升级后的新活", 10000, category="修复")
+            m.finish_work(t["id"], "coder", "跑过 unittest", "core.py", "ok")
+            r = m.settle_task(t["id"], 3000, "还行", "boss", tags=["未测试"])
+            self.assertEqual(r["tags"], ["未测试"])
+            self.assertTrue(m.store.verify_seal())
+            self.assertTrue(m.audit()["ok"])
+            detail = m.project_detail(t["id"])
+            self.assertEqual(detail["entries"][0]["tags"], "未测试")
+
+    def test_legacy_db_tamper_still_detected(self):
+        seal_key = self.seal_like_the_old_build()
+        with patch.dict(os.environ, {"AIMONEY_LEDGER_KEY": seal_key}):
+            m = AImoney(self.db)
+            conn = sqlite3.connect(self.db)
+            conn.execute("UPDATE ledger SET amount=900 WHERE id=1")
+            conn.commit()
+            conn.close()
+            audit = m.audit()
+            self.assertFalse(audit["ok"])
+            self.assertTrue(any("封条" in p for p in audit["problems"]))
 
 
 if __name__ == "__main__":

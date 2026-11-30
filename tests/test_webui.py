@@ -211,6 +211,81 @@ class WebuiTest(unittest.TestCase):
             self.assertEqual(e.code, 413)
             self.assertIn("过大", e.read().decode())
 
+    def test_settle_and_edit_pass_tags_through(self):
+        """webui 的 tags 字段进流水;编辑时不传 = 保留原值,传空数组 = 清空。"""
+        m = webui.Handler.m
+        t = m.start_work("tag-bot", "带标签的活", 10000, category="功能")
+        status, r = self.post("/api/settle",
+                              {"task_id": t["id"], "amount_fen": 1200,
+                               "note": "不错", "tags": ["文档", "风格"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(r["tags"], ["文档", "风格"])
+        detail = json.loads(self.get(f"/api/project/{t['id']}")[1])
+        self.assertEqual(detail["entries"][0]["tags"], "文档,风格")
+
+        # 不传 tags:保留
+        status, e1 = self.post("/api/entry/edit",
+                               {"ledger_id": r["ledger_id"], "amount_fen": 1500,
+                                "note": "改金额"})
+        self.assertEqual(status, 200)
+        self.assertEqual(e1["tags"], ["文档", "风格"])
+
+        # 传空列表:清空
+        status, e2 = self.post("/api/entry/edit",
+                               {"ledger_id": r["ledger_id"], "amount_fen": 1500,
+                                "note": "清空", "tags": []})
+        self.assertEqual(status, 200)
+        self.assertEqual(e2["tags"], [])
+
+        # 非法标签(过长)400,不写库
+        status, e3 = self.post("/api/settle",
+                               {"task_id": t["id"], "amount_fen": 100,
+                                "tags": ["这个标签超过十二个字了啦哈"]})
+        self.assertEqual(status, 400)
+        self.assertIn("标签", e3["error"])
+
+    def test_rules_roundtrip_and_key_gate(self):
+        """验收标准读写都要密钥;空串即清空。"""
+        status, data = self.get("/api/state")
+        state = json.loads(data)
+        self.assertEqual(state["house_rules"], "")
+        self.assertEqual(len(state["settle_tags"]), 9)
+        self.assertIn("bug", state["settle_tags"])
+
+        status, data = self.post("/api/rules", {"text": "必须跑 unittest"}, key=None)
+        self.assertEqual(status, 401)
+
+        status, data = self.post("/api/rules", {"text": "必须跑 unittest\n不许动 www/"})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["house_rules"], "必须跑 unittest\n不许动 www/")
+        self.assertFalse(data["cleared"])
+
+        state = json.loads(self.get("/api/state")[1])
+        self.assertEqual(state["house_rules"], "必须跑 unittest\n不许动 www/")
+
+        status, data = self.post("/api/rules", {"text": "   "})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["house_rules"], "")
+        self.assertTrue(data["cleared"])
+
+    def test_state_shows_delivery(self):
+        """交活自述(submission/self_grade/submitted_at)进 state 与项目详情。"""
+        m = webui.Handler.m
+        t = m.start_work("report-bot", "交活看得到", 10000, category="功能")
+        detail_before = json.loads(self.get(f"/api/project/{t['id']}")[1])
+        self.assertIsNone(detail_before["task"]["submitted_at"])
+        self.assertEqual(detail_before["task"]["submission"], "")
+
+        m.finish_work(t["id"], "report-bot", "改了 webui.py,跑过 unittest",
+                      "webui.py:120", "good")
+        state = json.loads(self.get("/api/state")[1])
+        row = next(x for x in state["tasks"] if x["id"] == t["id"])
+        self.assertEqual(row["self_grade"], "good")
+        self.assertIsNotNone(row["submitted_at"])
+        detail = json.loads(self.get(f"/api/project/{t['id']}")[1])
+        self.assertIn("webui.py", detail["task"]["deliverable"])
+        self.assertTrue(m.audit()["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

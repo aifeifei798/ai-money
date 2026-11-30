@@ -23,6 +23,58 @@ def _check_amount_fen(amount_fen) -> int:
         raise CoreError(f"记账金额超出可记账上限 {fmt(MAX_FEN)}")
     return amount_fen
 
+
+# 雇主验收标准与偏好,存在 meta 表里;经 MCP instructions / house_rules 工具
+# 注入给 AI —— 改完不用重启 MCP server(每次工具调用现读)。
+HOUSE_RULES_KEY = "house_rules"
+
+
+def _norm_tags(tags) -> str:
+    """把标签收敛成逗号串:去空白、ASCII 统一小写、去重、限个数与长度。
+
+    标签是评语的元数据(不进封条字段),所以允许自由词,但太长的一律拒。
+    """
+    if tags is None:
+        return ""
+    if isinstance(tags, str):
+        raw = tags.replace(",", " ").replace("，", " ").split()
+    else:
+        raw = list(tags)
+    seen, out = set(), []
+    for t in raw:
+        t = str(t).strip().strip("#")
+        if not t:
+            continue
+        if len(t) > MAX_TAG_LEN:
+            raise CoreError(f"标签「{t}」太长(最多 {MAX_TAG_LEN} 字),"
+                            f"推荐用:{'/'.join(SETTLE_TAGS)}")
+        key = t.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(t)
+        if len(out) == MAX_TAGS:
+            break
+    return ",".join(out)
+
+
+def split_tags(tag_str: str) -> list[str]:
+    """ledger.tags 的逗号串 → list(paystub / UI 用)。"""
+    return [t for t in tag_str.split(",") if t]
+
+
+def _norm_grade(grade) -> str | None:
+    """AI 交活自评 → 'good'/'ok'/'bad';认中英写法,认不出为 None。"""
+    if grade is None or not str(grade).strip():
+        return None
+    g = str(grade).strip().lower()
+    alias = {"good": "good", "好": "good", "干好了": "good", "done": "good",
+             "ok": "ok", "一般": "ok", "meh": "ok",
+             "bad": "bad", "砸了": "bad", "差": "bad", "fail": "bad"}
+    if g not in alias:
+        raise CoreError(f"自评只能是 good/ok/bad(或 好/一般/砸了),收到 {grade!r}")
+    return alias[g]
+
 # 等级表:Google 式职级,月薪带为公开薪酬数据的约数(基数月薪,美元)。
 # - threshold:进入该级的累计收入门槛 = 上一级一个月的月薪下限
 #   ("你赚到上一级一个月的钱,证明你在干上一级的活,转正")
@@ -53,6 +105,16 @@ GRADES = ("accept", "partial", "reject")
 
 # 任务分类:自由文本也认,这里只是推荐口径
 CATEGORIES = ("功能", "修复", "重构", "测试", "文档", "运维", "调研", "其他")
+
+# 雇主记账时的可选标签(结构化扣分/表扬原因):AI 通过 my_retro 能看见
+# 「你被扣最多的是哪类」,这是让 AI 下次干得更好的核心反馈。
+SETTLE_TAGS = ("bug", "超范围", "未测试", "风格", "文档", "太慢", "越权",
+               "重复", "其他")
+MAX_TAGS = 6
+MAX_TAG_LEN = 12
+
+# AI 交活时的自评(纯留痕,不动钱、不动状态)
+SELF_GRADE_LABELS = {"good": "干好了", "ok": "还行", "bad": "砸了"}
 
 
 def level_of(total_earned: int) -> dict:
@@ -125,18 +187,21 @@ class AImoney:
         return self.task(task_id)
 
     def settle_task(self, task_id: int, amount_fen: int, note: str = "",
-                    reviewer: str = "employer") -> dict:
+                    reviewer: str = "employer", tags=None) -> dict:
         """核算记账:往项目账户上记一条流水 —— 干好了 +,干砸了 −。
 
         任务 = 项目账户,可以反复记账:先 +1200(干得好,加奖金),
         过几天发现 bug 崩了再补 −200,项目净额 = Σ流水。
         - 金额由雇主定(AI 申报的工价只是参考);
         - amount > 0:挣到工资,连击 +1;amount < 0:扣罚款,连击清零;
+        - tags 是结构化评语标签(如 bug/未测试/超范围),进 ledger.tags
+          (不进封条字段),AI 用 my_retro 能看见自己最常栽在哪类原因上;
         - 每条流水都生成一张结算单(工资条),账本只追加、永不改写。
         """
         _check_amount_fen(amount_fen)
         if amount_fen == 0:
             raise CoreError("记账金额不能为 0:干好了 +,干砸了 −")
+        tag_str = _norm_tags(tags)
         with self.store.tx() as conn:
             task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
             if task is None:
@@ -159,9 +224,9 @@ class AImoney:
                 "UPDATE wallets SET balance=?, total_earned=?, streak=? WHERE agent=?",
                 (new_balance, new_earned, new_streak, agent))
             conn.execute(
-                "INSERT INTO ledger(ts, agent, amount, kind, task_id, verdict, reviewer, memo)"
-                " VALUES(?,?,?,?,?,?,?,?)",
-                (ts, agent, amount_fen, kind, task_id, verdict, reviewer, memo))
+                "INSERT INTO ledger(ts, agent, amount, kind, task_id, verdict,"
+                " reviewer, memo, tags) VALUES(?,?,?,?,?,?,?,?,?)",
+                (ts, agent, amount_fen, kind, task_id, verdict, reviewer, memo, tag_str))
             ledger_id = conn.execute("SELECT last_insert_rowid() AS i").fetchone()["i"]
 
             net = conn.execute(
@@ -173,7 +238,8 @@ class AImoney:
 
             snapshot = self._snapshot(conn, agent)
             body = paystub.render_settlement(snapshot, dict(task), amount_fen,
-                                             memo, reviewer, net=net, entries=entries)
+                                             memo, reviewer, net=net, entries=entries,
+                                             tags=split_tags(tag_str))
             conn.execute(
                 "INSERT INTO settlements(ts, agent, task_id, amount, verdict,"
                 " verdict_note, reviewer, body, ledger_id) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -181,13 +247,14 @@ class AImoney:
             self.store.seal(conn)  # 流水动了,封条必须跟着重算
         return {"task_id": task_id, "agent": agent, "amount": amount_fen,
                 "ledger_id": ledger_id, "net": net, "entries": entries,
-                "balance": new_balance, "body": body}
+                "balance": new_balance, "tags": split_tags(tag_str), "body": body}
 
     def edit_entry(self, ledger_id: int, amount_fen: int, note: str = "",
-                   reviewer: str = "employer") -> dict:
-        """编辑流水(纠错):改金额/评语,钱包余额与工资条同步修正。
+                   reviewer: str = "employer", tags=None) -> dict:
+        """编辑流水(纠错):改金额/评语/标签,钱包余额与工资条同步修正。
 
         编辑后净额 = Σ流水依然成立;符号翻转时连击清零重新计数。
+        tags 不传则保留原标签。
         """
         _check_amount_fen(amount_fen)
         if amount_fen == 0:
@@ -202,6 +269,7 @@ class AImoney:
             delta = amount_fen - row["amount"]
             old_sign = "+" if row["amount"] > 0 else "-"
             new_sign = "+" if amount_fen > 0 else "-"
+            tag_str = _norm_tags(tags) if tags is not None else row["tags"]
 
             self._ensure_wallet(conn, agent)
             w = conn.execute("SELECT * FROM wallets WHERE agent=?", (agent,)).fetchone()
@@ -215,8 +283,8 @@ class AImoney:
             kind = "pay" if amount_fen > 0 else "penalty"
             memo = note.strip()[:500]
             conn.execute(
-                "UPDATE ledger SET amount=?, kind=?, verdict=?, memo=? WHERE id=?",
-                (amount_fen, kind, new_sign, memo, ledger_id))
+                "UPDATE ledger SET amount=?, kind=?, verdict=?, memo=?, tags=? WHERE id=?",
+                (amount_fen, kind, new_sign, memo, tag_str, ledger_id))
 
             net = conn.execute(
                 "SELECT COALESCE(SUM(amount),0) AS n FROM ledger WHERE task_id=?",
@@ -227,7 +295,8 @@ class AImoney:
 
             snapshot = self._snapshot(conn, agent)
             body = paystub.render_settlement(snapshot, dict(task), amount_fen,
-                                             memo, reviewer, net=net, entries=entries)
+                                             memo, reviewer, net=net, entries=entries,
+                                             tags=split_tags(tag_str))
             conn.execute("DELETE FROM settlements WHERE ledger_id=?", (ledger_id,))
             conn.execute(
                 "INSERT INTO settlements(ts, agent, task_id, amount, verdict,"
@@ -237,7 +306,7 @@ class AImoney:
             self.store.seal(conn)
         return {"ledger_id": ledger_id, "task_id": task["id"], "agent": agent,
                 "amount": amount_fen, "net": net, "entries": entries,
-                "balance": new_balance, "body": body}
+                "balance": new_balance, "tags": split_tags(tag_str), "body": body}
 
     def delete_entry(self, ledger_id: int) -> dict:
         """删除流水(纠错):钱包余额与工资条同步撤回。"""
@@ -292,13 +361,44 @@ class AImoney:
                 "removed_net": sums["total"],
                 "balance": w["balance"] if w else 0}
 
+    def finish_work(self, task_id: int, agent: str, summary: str,
+                    deliverable: str = "", self_grade=None) -> dict:
+        """交活留痕:写下「这次实际干了什么 / 改了什么 / 跑了什么验证 / 自评」。
+
+        纯留痕,不是验收闸门 —— 不动钱、不动 status,雇主记账不依赖它。
+        价值有两处:① 雇主记账时有个可对照的底稿;② AI 把「哪里可能砸了」写清楚,
+        下次同一账户被罚款时有据可查,报价也更有底气。
+        只能往自己的账户上写(别的 agent 的账户一律拒绝)。
+        """
+        if not summary or not summary.strip():
+            raise CoreError("交活必须写自述(summary):干了什么、改了哪里、跑了什么验证")
+        grade = _norm_grade(self_grade)
+        deliverable = (deliverable or "").strip()
+        with self.store.tx() as conn:
+            task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if task is None:
+                raise CoreError(f"任务 #{task_id} 不存在")
+            if task["assignee"] != agent:
+                raise CoreError(f"任务 #{task_id} 不是你的账户"
+                                f"(领活人 {task['assignee'] or '无'}),不能替别人交活")
+            conn.execute(
+                "UPDATE tasks SET submission=?, deliverable=?, self_grade=?,"
+                " submitted_at=? WHERE id=?",
+                (summary.strip()[:1000], deliverable.strip()[:1000], grade, now(),
+                 task_id))
+            entries = conn.execute(
+                "SELECT COUNT(*) AS c FROM ledger WHERE task_id=?",
+                (task_id,)).fetchone()["c"]
+        return {"task_id": task_id, "agent": agent, "self_grade": grade,
+                "entries": entries, "settled": entries > 0}
+
     def project_detail(self, task_id: int) -> dict:
         """项目账户详情:申报信息 + 净额 + 全部流水(给 AI/雇主查账)。"""
         task = self.task(task_id)
         if task is None:
             raise CoreError(f"任务 #{task_id} 不存在")
         entries = [dict(r) for r in self.store.q(
-            "SELECT id, ts, amount, kind, verdict, reviewer, memo FROM ledger"
+            "SELECT id, ts, amount, kind, verdict, reviewer, memo, tags FROM ledger"
             " WHERE task_id=? ORDER BY id DESC", (task_id,))]
         net = sum(e["amount"] for e in entries)
         return {"task": task, "net": net, "entries": entries}
@@ -322,6 +422,27 @@ class AImoney:
             self.store.seal(conn)
             w = conn.execute("SELECT * FROM wallets WHERE agent=?", (agent,)).fetchone()
         return {"agent": agent, "amount": amount_fen, "balance": w["balance"]}
+
+    # ---------- 雇主写给 AI 的验收标准 ----------
+
+    def house_rules(self) -> str:
+        """雇主的验收标准与偏好(给 AI 看)。没写过就返回空串。"""
+        row = self.store.q1("SELECT value FROM meta WHERE key=?",
+                            (HOUSE_RULES_KEY,))
+        return row["value"] if row else ""
+
+    def set_house_rules(self, text: str) -> str:
+        """设置/清空验收标准。经 MCP instructions 与 house_rules 工具注入给 AI。"""
+        text = (text or "").strip()[:4000]
+        with self.store.tx() as conn:
+            if text:
+                conn.execute(
+                    "INSERT INTO meta(key, value) VALUES(?, ?)"
+                    " ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (HOUSE_RULES_KEY, text))
+            else:
+                conn.execute("DELETE FROM meta WHERE key=?", (HOUSE_RULES_KEY,))
+        return text
 
     def audit(self) -> dict:
         """对账:从流水重算钱包,核对结算单与流水一致。"""
@@ -463,6 +584,103 @@ class AImoney:
             " GROUP BY t.category ORDER BY total DESC")]
         return {"earn": earn, "lose": lose, "summary": summary}
 
+    def my_retro(self, agent: str) -> dict:
+        """个人复盘(只读):按分类看 申报价 vs 实发价、好评率、扣分标签、交活等待。
+
+        这是让 AI 下次干得更好的东西 —— 它看得见自己哪类活最亏、最常栽在
+        什么标签上、报价是不是习惯性报满上限。不涉及任何资金操作。
+        """
+        per_task = self.store.q(
+            "SELECT t.category AS category, COUNT(*) AS tasks,"
+            " SUM(t.bounty) AS quoted,"
+            " SUM(t.submitted_at IS NOT NULL) AS delivered"
+            " FROM tasks t WHERE t.assignee=? GROUP BY t.category", (agent,))
+        per_cat = self.store.q(
+            "SELECT t.category AS category,"
+            " SUM(CASE WHEN l.amount > 0 THEN l.amount ELSE 0 END) AS paid,"
+            " SUM(CASE WHEN l.amount < 0 THEN -l.amount ELSE 0 END) AS fines,"
+            " SUM(CASE WHEN l.verdict = '+' THEN 1 ELSE 0 END) AS goods,"
+            " SUM(CASE WHEN l.verdict = '-' THEN 1 ELSE 0 END) AS bads,"
+            " SUM(CASE WHEN t.submitted_at IS NOT NULL AND"
+            "          julianday(l.ts) >= julianday(t.submitted_at) THEN 1 ELSE 0 END)"
+            "     AS waited,"
+            " AVG(CASE WHEN t.submitted_at IS NOT NULL AND"
+            "          julianday(l.ts) >= julianday(t.submitted_at)"
+            "     THEN (julianday(l.ts) - julianday(t.submitted_at)) * 24 END) AS wait_h"
+            " FROM ledger l JOIN tasks t ON t.id = l.task_id"
+            " WHERE l.agent = ? AND l.kind IN ('pay','partial','penalty')"
+            " GROUP BY t.category", (agent,))
+        settled = {r["category"]: dict(r) for r in per_cat}
+
+        categories = []
+        for r in per_task:
+            s = settled.get(r["category"], {})
+            goods, bads = s.get("goods", 0), s.get("bads", 0)
+            net = s.get("paid", 0) - s.get("fines", 0)
+            quoted = r["quoted"] or 0
+            categories.append({
+                "category": r["category"],
+                "tasks": r["tasks"],
+                "delivered": r["delivered"],
+                "entries": goods + bads,
+                "quoted": quoted,
+                "paid": s.get("paid", 0),
+                "fines": s.get("fines", 0),
+                "net": net,
+                "goods": goods,
+                "bads": bads,
+                "ratio": (net / quoted) if quoted else None,
+                "good_rate": (goods / (goods + bads)) if (goods + bads) else None,
+                "wait_h": s.get("wait_h"),
+                "waited": s.get("waited") or 0,
+            })
+        categories.sort(key=lambda c: (-c["net"], c["category"]))
+
+        tag_counts: dict[str, int] = {}
+        labels: dict[str, str] = {}
+        for row in self.store.q(
+                "SELECT tags FROM ledger WHERE agent=? AND tags <> ''", (agent,)):
+            for t in split_tags(row["tags"]):
+                key = t.lower()
+                labels.setdefault(key, t)
+                tag_counts[key] = tag_counts.get(key, 0) + 1
+        tags = [(labels[k], tag_counts[k]) for k in sorted(
+            tag_counts, key=lambda k: (-tag_counts[k], k))[:10]]
+
+        pending = [dict(r) for r in self.store.q(
+            "SELECT t.id, t.title, t.category, t.submitted_at FROM tasks t"
+            " WHERE t.assignee=? AND t.submitted_at IS NOT NULL"
+            " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)"
+            " ORDER BY t.submitted_at DESC LIMIT 5", (agent,))]
+
+        total_tasks = sum(c["tasks"] for c in categories)
+        quoted_total = sum(c["quoted"] for c in categories)
+        goods_total = sum(c["goods"] for c in categories)
+        bads_total = sum(c["bads"] for c in categories)
+        net_total = sum(c["net"] for c in categories)
+        # 交活→记账的等待:只按「交活之后才记的流水」加权,没交活的账户不计入
+        waited_total = sum(c["waited"] for c in categories)
+        wait_avg = (sum((c["wait_h"] or 0) * c["waited"] for c in categories)
+                    / waited_total) if waited_total else None
+        return {
+            "agent": agent,
+            "categories": categories,
+            "tags": tags,
+            "pending": pending,
+            "overall": {
+                "tasks": total_tasks,
+                "entries": goods_total + bads_total,
+                "quoted": quoted_total,
+                "paid": sum(c["paid"] for c in categories),
+                "fines": sum(c["fines"] for c in categories),
+                "net": net_total,
+                "ratio": (net_total / quoted_total) if quoted_total else None,
+                "good_rate": (goods_total / (goods_total + bads_total))
+                             if (goods_total + bads_total) else None,
+                "wait_h": wait_avg,
+            },
+        }
+
     def wallet(self, agent: str) -> dict:
         """读钱包(个人钱包视角,不存在则视为零钱包,不落库)。"""
         row = self.store.q1("SELECT * FROM wallets WHERE agent=?", (agent,))
@@ -474,8 +692,14 @@ class AImoney:
         w["n_my_claimed"] = self.store.q1(
             "SELECT COUNT(*) AS c FROM tasks WHERE assignee=? AND status='claimed'",
             (agent,))["c"]
-        w["n_my_submitted"] = self.store.q1(
-            "SELECT COUNT(*) AS c FROM tasks WHERE assignee=? AND status='submitted'",
+        w["n_delivered_unsettled"] = self.store.q1(
+            "SELECT COUNT(*) AS c FROM tasks t WHERE t.assignee=? AND"
+            " t.submitted_at IS NOT NULL"
+            " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)",
+            (agent,))["c"]
+        w["n_open_accounts"] = self.store.q1(
+            "SELECT COUNT(*) AS c FROM tasks t WHERE t.assignee=?"
+            " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)",
             (agent,))["c"]
         w["n_unread_settlements"] = self.store.q1(
             "SELECT COUNT(*) AS c FROM settlements WHERE agent=? AND read=0",
@@ -502,8 +726,14 @@ class AImoney:
             "n_my_claimed": conn.execute(
                 "SELECT COUNT(*) AS c FROM tasks WHERE assignee=? AND status='claimed'",
                 (agent,)).fetchone()["c"],
-            "n_my_submitted": conn.execute(
-                "SELECT COUNT(*) AS c FROM tasks WHERE assignee=? AND status='submitted'",
+            "n_delivered_unsettled": conn.execute(
+                "SELECT COUNT(*) AS c FROM tasks t WHERE t.assignee=? AND"
+                " t.submitted_at IS NOT NULL"
+                " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)",
+                (agent,)).fetchone()["c"],
+            "n_open_accounts": conn.execute(
+                "SELECT COUNT(*) AS c FROM tasks t WHERE t.assignee=?"
+                " AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.task_id = t.id)",
                 (agent,)).fetchone()["c"],
             "n_unread_settlements": conn.execute(
                 "SELECT COUNT(*) AS c FROM settlements WHERE agent=? AND read=0",

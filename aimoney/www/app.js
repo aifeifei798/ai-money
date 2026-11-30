@@ -136,6 +136,31 @@ const I18N = {
     backToAcct: "← {agent}'s projects",
     backToAll: "← All accounts",
     projectMissing: "This project no longer exists.",
+
+    // AI self-report (finish_work) + structured reason tags + house rules
+    reportTitle: "AI self-report",
+    delivered: "delivered",
+    reportNone: "No self-report yet — the agent hasn't called finish_work on this project.",
+    submittedAt: "submitted",
+    summaryLabel: "What the agent did",
+    deliverableLabel: "Deliverable",
+    selfGrade: "self-assessment",
+    gradeGood: "good",
+    gradeOk: "ok",
+    gradeBad: "bad",
+    tagsLabel: "Reason tags (optional)",
+    tagsHint: "Why this is + or −, as chips. The agent reads them back in my_retro to stop repeating mistakes.",
+    tagsMax: "At most {n} tags.",
+    tagsClear: "Clear tags",
+    rulesTitle: "House rules for agents",
+    rulesHint: "What you expect from every agent: required checks, files not to touch, style rules. They read it before they start work.",
+    rulesNone: "No house rules yet — agents work on general engineering judgement.",
+    rulesEdit: "Edit rules",
+    rulesSave: "Save rules",
+    rulesCancel: "Cancel",
+    rulesSaved: "House rules saved",
+    rulesCleared: "House rules cleared",
+    rulesChars: "{n} chars",
   },
   zh: {
     appTitle: "aimoney · 记账台",
@@ -266,6 +291,31 @@ const I18N = {
     backToAcct: "← 返回 {agent} 的项目列表",
     backToAll: "← 返回全部账户",
     projectMissing: "这个项目已不存在。",
+
+    // AI 交活自述(finish_work) + 结构化扣分标签 + 验收标准
+    reportTitle: "AI 交活自述",
+    delivered: "已交活",
+    reportNone: "还没有自述 —— 这个账户没调过 finish_work。",
+    submittedAt: "交活于",
+    summaryLabel: "AI 说它干了什么",
+    deliverableLabel: "交付物",
+    selfGrade: "自评",
+    gradeGood: "干好了",
+    gradeOk: "还行",
+    gradeBad: "砸了",
+    tagsLabel: "扣分/表扬原因(可选)",
+    tagsHint: "用标签把「为什么加/扣」结构化下来,AI 在 my_retro 里能看到自己反复栽在哪。",
+    tagsMax: "最多 {n} 个标签。",
+    tagsClear: "清空标签",
+    rulesTitle: "给 AI 的验收标准",
+    rulesHint: "写给所有 AI 的干活规矩:必须过哪些检查、不许动哪些文件、风格要求。AI 开工前先读它。",
+    rulesNone: "还没写 —— AI 按常规工程常识干活。",
+    rulesEdit: "编辑标准",
+    rulesSave: "保存标准",
+    rulesCancel: "取消",
+    rulesSaved: "验收标准已保存",
+    rulesCleared: "验收标准已清空",
+    rulesChars: "{n} 字",
   }
 };
 
@@ -375,6 +425,66 @@ const VERDICT_LABEL = {
   "-": { en: "👎 bad", zh: "差评 ❌" },
 };
 
+/* 扣分/表扬标签:ledger.tags 存逗号串(见 core.py 的 _norm_tags)。
+   TAG_MAX 对齐 core.MAX_TAGS —— 前端只挡超限的点击,服务端才是权威。 */
+const TAG_MAX = 6;
+const splitTags = (raw) => String(raw || "").split(",").map((x) => x.trim()).filter(Boolean);
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/* 只读标签条:工资行的标签是表扬(走 pos),罚款行的标签是扣分原因(走 neg) */
+function tagChips(tags, positive) {
+  if (!tags || !tags.length) return null;
+  const box = el("div", "tags");
+  for (const tg of tags) box.appendChild(el("span", "tag-chip " + (positive ? "pos" : "neg"), tg));
+  return box;
+}
+
+/* 记账表单里的标签 chip 按钮组:#e-tags 只建一次(词表不会变),
+   之后只同步 aria-pressed —— 轮询每 8 秒重绘一次,别把焦点打掉。 */
+let tagButtons = [];
+let entryClearBtn = null;
+
+function toggleEntryTag(tag) {
+  if (entryTags.has(tag)) entryTags.delete(tag);
+  else if (entryTags.size >= TAG_MAX) { toast(t("tagsMax", { n: TAG_MAX })); return; }
+  else entryTags.add(tag);
+  syncEntryTagChips();
+}
+
+function syncEntryTagChips() {
+  for (const b of tagButtons) b.setAttribute("aria-pressed", entryTags.has(b.dataset.tag) ? "true" : "false");
+  if (entryClearBtn) {
+    /* 语言切换后文案要跟着走(标签词表本身中英混排,不用重建按钮) */
+    entryClearBtn.textContent = t("tagsClear");
+    entryClearBtn.hidden = entryTags.size === 0;
+  }
+}
+
+function buildEntryTagPicker() {
+  const box = $("#e-tags");
+  const vocab = (state && state.settle_tags) || [];
+  if (!box) return;
+  if (box.dataset.vocab === vocab.join("\u0000")) { syncEntryTagChips(); return; }
+  box.dataset.vocab = vocab.join("\u0000");
+  box.innerHTML = "";
+  tagButtons = [];
+  for (const tag of vocab) {
+    const b = el("button", "tag-toggle", tag);
+    b.type = "button";
+    b.dataset.tag = tag;
+    b.setAttribute("aria-pressed", entryTags.has(tag) ? "true" : "false");
+    b.addEventListener("click", () => toggleEntryTag(tag));
+    box.appendChild(b);
+    tagButtons.push(b);
+  }
+  /* 清空按钮:只在有选中时出现;点它把 entryTags 全清掉(保存时就是「无标签」) */
+  entryClearBtn = el("button", "btn btn-compact btn-ghost tag-clear", t("tagsClear"));
+  entryClearBtn.type = "button";
+  entryClearBtn.addEventListener("click", () => { entryTags.clear(); syncEntryTagChips(); });
+  box.appendChild(entryClearBtn);
+  syncEntryTagChips();
+}
+
 /* ---------- 核算范围与派生数据 ---------- */
 
 const SCOPE_KEY = "aimoney_scope";   /* 记住当前核算范围 */
@@ -384,6 +494,9 @@ let detail = null;                /* 选中项目账户的 /api/project/<id> 负
 let editingEntry = null;
 let railSig = "";
 let timer = null;
+let entryTags = new Set();        /* 记账表单里选中的扣分/表扬标签 */
+let editingTags = new Set();      /* 内联编辑那行选中的标签(不传则服务端保留原值) */
+let rulesEditing = false;         /* 验收标准:是否处于编辑态 */
 
 /* 三种核算范围,scope 一律是字符串:all / acct:<agent> / task:<id>。
    agent 可能带特殊字符,所以进 scope 前先 encode;旧版本存的是裸项目 id,
@@ -721,6 +834,8 @@ function renderLedger() {
     if (r.verdict) bits.push(VERDICT_LABEL[r.verdict] ? VERDICT_LABEL[r.verdict][lang] : r.verdict);
     if (r.memo) bits.push(r.memo);
     title.appendChild(el("small", "", bits.join(" · ")));
+    const chips = tagChips(splitTags(r.tags), r.amount >= 0);
+    if (chips) title.appendChild(chips);
     row.appendChild(title);
     row.appendChild(el("span", "money " + moneyClass(r.amount), signedMoney(r.amount)));
     box.appendChild(row);
@@ -743,6 +858,7 @@ function projectRow(p) {
   const bits = [];
   bits.push((p.created_at || "").slice(0, 10));
   bits.push(t("entriesN", { n: p.entries || 0 }));
+  if (p.submitted_at) bits.push(t("delivered"));
   title.appendChild(el("small", "", bits.join(" · ")));
   row.appendChild(title);
 
@@ -767,6 +883,61 @@ function renderAccount() {
     row.addEventListener("click", () => setScope(taskScope(p.id)));
     box.appendChild(row);
   }
+}
+
+/* 验收标准:雇主写给所有 AI 的规矩,AI 开工前用 house_rules 读走。
+   编辑态下不重绘 —— 8 秒轮询别把雇主正在写的字吃掉。 */
+function renderRules() {
+  const body = $("#rulesBody");
+  if (!body) return;
+  const rules = ((state && state.house_rules) || "").trim();
+  $("#rulesState").textContent = rules ? t("rulesChars", { n: rules.length }) : "";
+  if (rulesEditing && body.querySelector(".rules-edit")) return;
+
+  body.innerHTML = "";
+  if (!rulesEditing) {
+    body.appendChild(el("p", rules ? "rules-text" : "hint", rules || t("rulesNone")));
+    const edit = el("button", "btn btn-compact btn-ghost", t("rulesEdit"));
+    edit.type = "button";
+    edit.addEventListener("click", () => {
+      rulesEditing = true;
+      renderRules();
+      const ta = $("#rulesText");
+      if (ta) ta.focus();   /* 点「编辑」才聚焦:轮询重绘时不抢焦点 */
+    });
+    body.appendChild(edit);
+    return;
+  }
+
+  const wrap = el("div", "rules-edit");
+  const ta = el("textarea", "");
+  ta.id = "rulesText";
+  ta.rows = 5;
+  ta.value = rules;
+  ta.setAttribute("aria-labelledby", "rulesTitle");
+  ta.setAttribute("aria-describedby", "rulesHint");
+  wrap.appendChild(ta);
+  wrap.appendChild(el("p", "hint", t("rulesHint")));
+
+  const acts = el("div", "rules-actions");
+  const save = el("button", "btn btn-primary btn-compact", t("rulesSave"));
+  save.type = "button";
+  save.addEventListener("click", async () => {
+    save.setAttribute("aria-busy", "true");
+    save.textContent = t("saving");
+    const data = await postJSON("/api/rules", { text: ta.value }, save, t("rulesSave"));
+    if (!data) return;
+    rulesEditing = false;
+    toast(data.cleared ? t("rulesCleared") : t("rulesSaved"));
+    await loadState();
+  });
+  const cancel = el("button", "btn btn-compact btn-ghost", t("rulesCancel"));
+  cancel.type = "button";
+  cancel.addEventListener("click", () => { rulesEditing = false; renderRules(); });
+  acts.appendChild(save);
+  acts.appendChild(cancel);
+  wrap.appendChild(acts);
+  body.appendChild(wrap);
 }
 
 function renderAudit() {
@@ -849,10 +1020,30 @@ function renderDetail() {
 
   head.appendChild(card);
 
+  /* AI 的交活自述(finish_work 留的痕):干了什么、交了什么、自己打几分。
+     它不动钱也不动状态,是雇主决定 + 还是 − 的依据。 */
+  const rep = el("div", "report");
+  const repHead = el("p", "report-head");
+  repHead.appendChild(el("span", "", t("reportTitle")));
+  if (task.submitted_at) repHead.appendChild(el("span", "", " · " + t("submittedAt") + " " + task.submitted_at));
+  if (task.self_grade) {
+    const grade = el("span", "grade grade-" + task.self_grade, t("grade" + cap(task.self_grade)));
+    grade.title = t("selfGrade");   /* 悬停说明这是 AI 自评,不是雇主的判定 */
+    repHead.appendChild(grade);
+  }
+  rep.appendChild(repHead);
+  if (task.submission) rep.appendChild(el("p", "report-text", t("summaryLabel") + ": " + task.submission));
+  if (task.deliverable) rep.appendChild(el("p", "report-text", t("deliverableLabel") + ": " + task.deliverable));
+  if (!task.submission && !task.deliverable) rep.appendChild(el("p", "hint", t("reportNone")));
+  head.appendChild(rep);
+
   const form = $("#entryForm");
+  /* 换了项目就丢掉上次选的标签 */
+  if (Number(form.dataset.taskId) !== task.id) entryTags.clear();
   form.dataset.taskId = task.id;
   form.hidden = false;
   $("#delProject").disabled = false;
+  buildEntryTagPicker();
 }
 
 function renderEntries() {
@@ -876,6 +1067,8 @@ function entryRow(e) {
   const title = el("div", "title");
   title.appendChild(el("span", "", e.ts));
   if (e.memo) title.appendChild(el("small", "", e.memo));
+  const chips = tagChips(splitTags(e.tags), e.amount >= 0);
+  if (chips) title.appendChild(chips);
   row.appendChild(title);
   row.appendChild(el("span", "money " + moneyClass(e.amount), signedMoney(e.amount)));
 
@@ -883,7 +1076,7 @@ function entryRow(e) {
   const edit = el("button", "btn btn-compact", t("edit"));
   edit.type = "button";
   edit.setAttribute("aria-label", t("editAria", { id: e.id }));
-  edit.addEventListener("click", () => { editingEntry = e.id; renderEntries(); });
+  edit.addEventListener("click", () => { editingEntry = e.id; editingTags = new Set(splitTags(e.tags)); renderEntries(); });
   ops.appendChild(edit);
 
   const del = el("button", "btn btn-compact btn-danger", t("del"));
@@ -926,6 +1119,43 @@ function editEntryRow(e) {
   noteField.appendChild(note);
   form.appendChild(noteField);
 
+  /* 标签也能改:传数组 = 覆盖(空数组就是清空),不传才保留原值 */
+  const tagsWrap = el("div", "field edit-tags");
+  const editTagsLabel = el("p", "field-label", t("tagsLabel"));
+  editTagsLabel.id = "editTagsLabel";
+  tagsWrap.appendChild(editTagsLabel);
+  const editPicker = el("div", "tag-picker");
+  editPicker.setAttribute("role", "group");
+  editPicker.setAttribute("aria-labelledby", "editTagsLabel");
+  for (const tag of ((state && state.settle_tags) || [])) {
+    const b = el("button", "tag-toggle", tag);
+    b.type = "button";
+    b.dataset.tag = tag;   /* 与 #e-tags 的勾选器同一约定:测试与样式都靠它定位 */
+    b.setAttribute("aria-pressed", editingTags.has(tag) ? "true" : "false");
+    b.addEventListener("click", () => {
+      if (editingTags.has(tag)) editingTags.delete(tag);
+      else if (editingTags.size >= TAG_MAX) { toast(t("tagsMax", { n: TAG_MAX })); return; }
+      else editingTags.add(tag);
+      b.setAttribute("aria-pressed", editingTags.has(tag) ? "true" : "false");
+      clearTags.hidden = editingTags.size === 0;   /* 有选中才显示「清空」 */
+    });
+    editPicker.appendChild(b);
+  }
+  tagsWrap.appendChild(editPicker);
+
+  /* 清空按钮:内联编辑里它就是「取消标签」(传空数组覆盖原值) */
+  const clearTags = el("button", "btn btn-compact btn-ghost tag-clear", t("tagsClear"));
+  clearTags.type = "button";
+  clearTags.hidden = editingTags.size === 0;
+  clearTags.addEventListener("click", () => {
+    editingTags.clear();
+    for (const b of editPicker.querySelectorAll(".tag-toggle")) b.setAttribute("aria-pressed", "false");
+    clearTags.hidden = true;
+  });
+  tagsWrap.appendChild(clearTags);
+
+  form.appendChild(tagsWrap);
+
   const save = el("button", "btn btn-primary btn-compact", t("save"));
   save.type = "submit";
   const cancel = el("button", "btn btn-compact", t("cancel"));
@@ -943,7 +1173,8 @@ function editEntryRow(e) {
       return;
     }
     setFieldError(amount, amountErr, "");
-    const data = await postJSON("/api/entry/edit", { ledger_id: e.id, amount_fen: fen, note: note.value }, save, t("save"));
+    const data = await postJSON("/api/entry/edit",
+      { ledger_id: e.id, amount_fen: fen, note: note.value, tags: [...editingTags] }, save, t("save"));
     if (!data) return;
     toast(t("entryEdited", { id: e.id, amt: signedMoney(data.amount), net: money(data.net) }));
     editingEntry = null;
@@ -1010,6 +1241,12 @@ async function loadState() {
       ? true
       : kind === "acct" ? !!findAccount(scopeAgent(scope)) : !!findTask(scopeTaskId(scope));
     if (!alive) { scope = "all"; detail = null; localStorage.setItem(SCOPE_KEY, "all"); }
+    else if (kind === "task" && !detail) {
+      /* 刷新/重开页面时 scope 从 localStorage 恢复,但 detail 是空的:
+         这里补一次详情拉取,否则项目页会显示「项目不存在」。 */
+      try { await loadDetail(scopeTaskId(scope)); }
+      catch { detail = null; }
+    }
     render();
   } catch (e) {
     showFatal(e);
@@ -1053,6 +1290,7 @@ function render() {
   if (kind === "all") {
     renderRank();
     renderLedger();
+    renderRules();
   } else if (kind === "acct") {
     renderAccount();
   } else {
@@ -1116,12 +1354,14 @@ function setupEntryForm() {
       task_id: Number($("#entryForm").dataset.taskId),
       amount_fen: sign * fen,
       note: note.value,
+      tags: [...entryTags],
     }, btn, label);
     if (!data) return;
 
     msg.textContent = t("entrySaved", { id: data.ledger_id, amt: signedMoney(data.amount), net: money(data.net) });
     amount.value = "";
     note.value = "";
+    entryTags.clear();
     await Promise.all([loadDetail(Number(data.task_id)), loadState()]);
     render();
   };

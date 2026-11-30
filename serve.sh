@@ -247,10 +247,13 @@ merge(zcode_cfg, {
     "env": {"AIMONEY_AGENT": agent, "AIMONEY_DB": db},
 }, "ZCode")
 
-# OpenCode:command 是数组,环境变量字段叫 environment
+# OpenCode:command 是数组,环境变量字段叫 environment。
+# protocol: legacy —— 走 initialize 里的 instructions,跳过每目录的 server/discover 探测子进程。
+# 我们的 instructions 是静态的(工具用法固定),没必要每次会话重新发现。
 oc_cfg = Path.home() / ".config" / "opencode" / "opencode.json"
 merge(oc_cfg, {
     "type": "local",
+    "protocol": "legacy",
     "command": [py_bin, server_py],
     "environment": {"AIMONEY_AGENT": agent, "AIMONEY_DB": db},
 }, "OpenCode")

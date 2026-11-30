@@ -10,10 +10,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-EXPECTED_TOOLS = {"wallet_status", "start_work", "list_tasks", "project_detail",
-                  "check_settlements", "task_board", "wallet_history"}
-MONEY_OPS = {"settle", "post", "adjust", "claim"}  # agent 端绝不暴露资金操作
+from mcp_contract import EXPECTED_TOOLS, MONEY_OPS  # noqa: E402
 
 
 class McpSmokeTest(unittest.TestCase):
@@ -63,6 +62,37 @@ class McpSmokeTest(unittest.TestCase):
         self.assertIn("result", resp)
         return resp["result"]["content"][0]["text"], resp["result"]["isError"]
 
+    def call_as(self, agent, name, args=None):
+        """另开一个以别的 agent 身份启动的 server —— 验证归属校验。"""
+        env = os.environ.copy()
+        env["AIMONEY_DB"] = str(self.db)
+        env["AIMONEY_AGENT"] = agent
+        env.pop("AIMONEY_ADMIN_KEY", None)
+        proc = subprocess.Popen(
+            [sys.executable, str(REPO / "aimoney" / "mcp_server.py")],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, env=env, cwd="/")
+        try:
+            proc.stdin.write(json.dumps(
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                 "params": {"protocolVersion": "2024-11-05",
+                            "capabilities": {}, "clientInfo": {"name": "t"}}}) + "\n")
+            proc.stdin.flush()
+            proc.stdout.readline()
+            proc.stdin.write(json.dumps(
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                 "params": {"name": name, "arguments": args or {}}}) + "\n")
+            proc.stdin.flush()
+            resp = json.loads(proc.stdout.readline())
+            return resp["result"]["content"][0]["text"], resp["result"]["isError"]
+        finally:
+            for f in (proc.stdin, proc.stdout, proc.stderr):
+                try:
+                    f.close()
+                except OSError:
+                    pass
+            proc.wait(timeout=5)
+
     def test_initialize_and_tools(self):
         self.send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
                    "params": {"protocolVersion": "2025-06-18",
@@ -70,6 +100,12 @@ class McpSmokeTest(unittest.TestCase):
         resp = self.recv()
         self.assertEqual(resp["result"]["protocolVersion"], "2025-06-18")
         self.assertEqual(resp["result"]["serverInfo"]["name"], "aimoney")
+        # 入职须知必须随 initialize 下发(客户端会注入系统提示)
+        ins = resp["result"].get("instructions", "")
+        self.assertTrue(ins)
+        for kw in ("start_work", "finish_work", "check_settlements",
+                   "my_retro", "house_rules"):
+            self.assertIn(kw, ins)
 
         # notification 不应产生响应 → 用 ping 探测队列干净
         self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -79,16 +115,111 @@ class McpSmokeTest(unittest.TestCase):
 
         self.send({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
         resp = self.recv()
-        names = {t["name"] for t in resp["result"]["tools"]}
+        tools = resp["result"]["tools"]
+        names = {t["name"] for t in tools}
         self.assertEqual(names, EXPECTED_TOOLS)
-        self.assertNotIn("submit_work", names)   # 对话即核算,没有交活步骤
+        self.assertNotIn("submit_work", names)   # 没有验收/打回这一套
         self.assertFalse(names & MONEY_OPS,
                          "agent 端绝不能暴露资金操作工具!")
+        # 每个工具都得带 annotations(客户端权限门据此判断只读/破坏性)
+        for t in tools:
+            ann = t.get("annotations")
+            self.assertIsInstance(ann, dict)
+            self.assertIsInstance(ann.get("readOnlyHint"), bool)
+            self.assertIsInstance(ann.get("destructiveHint"), bool)
+        # 描述要写「什么时候调」,而不是只写功能
+        for t in tools:
+            self.assertTrue(t["description"].startswith("【")
+                            or "调" in t["description"],
+                            f"{t['name']} 的描述没写调用时机")
 
         # 未知 method 报 -32601
         self.send({"jsonrpc": "2.0", "id": 4, "method": "resources/list"})
         resp = self.recv()
         self.assertEqual(resp["error"]["code"], -32601)
+
+    def test_finish_work_is_audit_trail_only(self):
+        """交活留痕:写自述不动钱、不改状态,也不能往别人的账户上写。"""
+        from aimoney.core import AImoney
+        m = AImoney(self.db)
+        bal0 = m.wallet("coder-1")["balance"]
+        n0 = len(m.history("coder-1"))
+
+        text, err = self.call_tool("start_work",
+                                   {"title": "修导出乱码", "bounty": "120",
+                                    "category": "修复"})
+        self.assertFalse(err)
+        tid = int(text.split("#")[1].split()[0])
+
+        text, err = self.call_tool("finish_work",
+                                   {"task_id": tid, "summary": "改了 money.py,跑了测试",
+                                    "deliverable": "money.py;unittest OK",
+                                    "self_grade": "good"})
+        self.assertFalse(err)
+        self.assertIn("已交活留痕", text)
+        self.assertIn("不动钱", text)
+        self.assertIn("下一步", text)
+        # 留痕不动资金
+        self.assertEqual(m.wallet("coder-1")["balance"], bal0)
+        self.assertEqual(len(m.history("coder-1")), n0)
+        t = m.task(tid)
+        self.assertEqual(t["submission"], "改了 money.py,跑了测试")
+        self.assertEqual(t["self_grade"], "good")
+        self.assertEqual(t["status"], "claimed")   # 状态没有流转
+        self.assertIsNotNone(t["submitted_at"])
+
+        text, _ = self.call_tool("project_detail", {"task_id": tid})
+        self.assertIn("交活留痕", text)
+        self.assertIn("跑了测试", text)
+
+        # 别人的账户交不了活
+        text, err = self.call_as("other-bot", "start_work",
+                                 {"title": "别人的活", "bounty": "300"})
+        self.assertFalse(err)
+        other_id = int(text.split("#")[1].split()[0])
+        text, err = self.call_tool("finish_work",
+                                   {"task_id": other_id, "summary": "替别人交活"})
+        self.assertTrue(err)
+        self.assertIn("不是你的账户", text)
+        # 别人交他自己的活没问题
+        text, err = self.call_as("other-bot", "finish_work",
+                                 {"task_id": other_id, "summary": "我的活",
+                                  "self_grade": "砸了"})
+        self.assertFalse(err)
+        self.assertIn("自评 砸了", text)
+
+        # 空自述被拒
+        text, err = self.call_tool("finish_work", {"task_id": tid, "summary": "  "})
+        self.assertTrue(err)
+        self.assertIn("交活必须写自述", text)
+
+    def test_my_retro_and_house_rules(self):
+        """复盘 + 验收标准:agent 侧只读,不碰钱。"""
+        from aimoney.core import AImoney
+        m = AImoney(self.db)
+        text, err = self.call_tool("start_work",
+                                   {"title": "加导出按钮", "bounty": "200",
+                                    "category": "功能"})
+        tid = int(text.split("#")[1].split()[0])
+        self.call_tool("finish_work", {"task_id": tid, "summary": "加了按钮"})
+        m.settle_task(tid, 600, note="好", tags="文档")
+        m.settle_task(tid, -200, note="没测", tags="bug,未测试")
+
+        text, err = self.call_tool("my_retro")
+        self.assertFalse(err, f"my_retro 报错:{text}")
+        self.assertIn("复盘", text)
+        self.assertIn("[功能]", text)
+        self.assertIn("bug×1", text)
+        self.assertIn("下一步", text)
+
+        # 雇主写验收标准 → agent 侧立刻读到(不用重启 server)
+        m.set_house_rules("必须跑 unittest;禁止改 www/")
+        text, err = self.call_tool("house_rules")
+        self.assertFalse(err)
+        self.assertIn("禁止改 www/", text)
+        m.set_house_rules("")
+        text, _ = self.call_tool("house_rules")
+        self.assertIn("还没写", text)
 
     def test_agent_flow_no_self_pay(self):
         from aimoney.core import AImoney
@@ -106,7 +237,7 @@ class McpSmokeTest(unittest.TestCase):
         self.assertIn("项目账户", text)
         self.assertIn("写登录模块", text)
 
-        # 开工不动钱,也没有交活工具 —— 记账权只在雇主手里
+        # 开工不动钱 —— 记账权只在雇主手里(交活留痕同样不动钱,见下个用例)
         self.assertEqual(m.wallet("coder-1")["balance"], 0)
         self.assertEqual(len(m.history("coder-1")), 0)
 

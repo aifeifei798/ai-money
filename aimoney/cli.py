@@ -1,10 +1,11 @@
 """命令行入口:agent 侧(无密钥)与雇主侧(需密钥)分开。
 
-    # agent 侧(接给 AI 的那部分)
-    aimoney start / status / list / settlements / history / board
+    # agent 侧(无密钥)
+    aimoney start / status / list / finish / retro / rules / settlements / history / board
 
     # 雇主侧(资金操作,必须持密钥)
     aimoney settle / entry-edit / entry-del / project-del / adjust / audit / serve
+    # 例外:rules 读不需要密钥,只有 --set 写要
 """
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ import os
 import sys
 
 from . import paystub, security
-from .core import AImoney, CATEGORIES, CoreError
+from .core import (AImoney, CATEGORIES, SELF_GRADE_LABELS, SETTLE_TAGS,
+                   CoreError)
 from .money import fmt, parse_money, parse_signed
 from .security import AuthError
 
@@ -73,8 +75,11 @@ def cmd_list(a):
         net = t["net"]
         sign = "+" if net >= 0 else ""
         status = STATUS_LABELS.get(t["status"], t["status"])
-        print(f"#{t['id']} [{t['category']}]「{t['title']}」"
-              f" 净额 {sign}{fmt(net)} · {t['entries']} 笔流水 · {status}")
+        line = (f"#{t['id']} [{t['category']}]「{t['title']}」"
+                f" 净额 {sign}{fmt(net)} · {t['entries']} 笔流水 · {status}")
+        if t.get("submitted_at"):
+            line += " · 已交活"
+        print(line)
 
 
 def cmd_start(a):
@@ -84,6 +89,49 @@ def cmd_start(a):
                      parse_money(a.penalty or "0"), a.desc or "", a.category)
     print(f"🛠️ 已开工 {fmt_task(t)}")
     print("干完就行,雇主会直接记账(+工资 / −罚款);申报的工价只是参考,雇主说了算")
+
+
+def cmd_finish(a):
+    """交活留痕:写自述/交付物/自评 —— 不动钱、不动状态。"""
+    m = AImoney(a.db)
+    r = m.finish_work(a.task_id, _agent(a), a.summary,
+                      a.deliverable or "", a.self_grade)
+    grade = (f" · 自评 {SELF_GRADE_LABELS[r['self_grade']]}"
+             if r["self_grade"] else "")
+    print(f"📦 已交活留痕 #{a.task_id}{grade}(不动钱、不改状态,已进雇主底稿)")
+    if r["entries"]:
+        print(f"这个账户已有 {r['entries']} 笔流水(钱照原样不动),自述已更新")
+    else:
+        print("账户还没有流水 —— 等雇主记账:干好了 + 工资,干砸了 − 罚款")
+    print("→ 下一步:让雇主 settle,之后 aimoney settlements 领工资条")
+
+
+def cmd_retro(a):
+    """个人复盘:按分类看申报 vs 实收、好评率、扣分标签。"""
+    m = AImoney(a.db)
+    print(paystub.render_retro(m.my_retro(_agent(a))))
+    print("\n→ 下一步:按上面的分类比例报工价;反复出现的标签别再犯")
+
+
+def cmd_rules(a):
+    """验收标准:没 --set 时读,写了要雇主密钥。"""
+    m = AImoney(a.db)
+    if a.text is None:
+        rules = m.house_rules()
+        if not rules:
+            print("雇主还没写验收标准 —— AI 侧按常规工程常识干活。")
+            print("设置:aimoney rules --set \"必须跑测试;注释用中文;不动 www/\"")
+        else:
+            print(rules)
+        return
+    require_key(a)
+    text = a.text
+    if a.stdin:
+        text = sys.stdin.read()
+    if a.clear:
+        text = ""
+    m.set_house_rules(text)
+    print("📋 验收标准已更新" if text else "📋 验收标准已清空")
 
 
 def cmd_settlements(a):
@@ -141,7 +189,7 @@ def cmd_settle(a):
     require_key(a)
     m = AImoney(a.db)
     r = m.settle_task(a.task_id, parse_signed(a.amount), a.note or "",
-                      a.reviewer or "employer")
+                      a.reviewer or "employer", tags=_tags(a))
     sign = "+" if r["amount"] >= 0 else "−"
     print(f"🧾 已记账(流水 #{r['ledger_id']}):任务 #{a.task_id}"
           f"「{m.task(a.task_id)['title']}」"
@@ -151,11 +199,21 @@ def cmd_settle(a):
     print(r["body"])
 
 
+def _tags(a) -> list[str] | None:
+    """--tags 支持逗号串("bug,未测试"),也支持重复出现;非法值由 core 拦。"""
+    if not a.tags:
+        return None
+    out = []
+    for chunk in a.tags:
+        out.extend(part.strip() for part in chunk.replace("，", ",").split(","))
+    return [t for t in out if t] or None
+
+
 def cmd_entry_edit(a):
     require_key(a)
     m = AImoney(a.db)
     r = m.edit_entry(a.ledger_id, parse_signed(a.amount), a.note or "",
-                     a.reviewer or "employer")
+                     a.reviewer or "employer", tags=_tags(a))
     print(f"✏️ 流水 #{a.ledger_id} 已改为 {'+' if r['amount'] >= 0 else '−'}"
           f"{fmt(abs(r['amount']))} → 项目 #{r['task_id']} 净额 {fmt(r['net'])}"
           f" · {r['agent']} 现余额 {fmt(r['balance'])}")
@@ -244,6 +302,27 @@ def build_parser() -> argparse.ArgumentParser:
                        help="项目账户分页列表:净额 = Σ流水,一页 10 个")
     c.add_argument("--page", type=int, default=1)
     c.set_defaults(fn=cmd_list)
+    c = sub.add_parser("finish", parents=[common],
+                       help="交活留痕:写自述/交付物/自评(不动钱、不动状态)")
+    c.add_argument("task_id", type=int, help="start 输出里的账户编号")
+    c.add_argument("--summary", required=True,
+                   help="交活自述:干了什么、改了哪些文件、跑了什么验证、哪里有风险")
+    c.add_argument("--deliverable", default="",
+                   help="交付物清单(文件/命令/测试结果)")
+    c.add_argument("--self-grade", default=None,
+                   help="自评:good(干好了)/ok(还行)/bad(砸了)")
+    c.set_defaults(fn=cmd_finish)
+    c = sub.add_parser("retro", parents=[common],
+                       help="个人复盘:按分类看 申报 vs 实收、好评率、扣分标签")
+    c.set_defaults(fn=cmd_retro)
+    c = sub.add_parser("rules", parents=[common], aliases=["house-rules"],
+                       help="雇主验收标准:读给自己看,--set 需要雇主密钥")
+    c.add_argument("--set", dest="text", default=None,
+                   help="要写的验收标准(必须跑什么测试、禁改哪些文件等)")
+    c.add_argument("--stdin", action="store_true",
+                   help="从 stdin 读验收标准(适合多行)")
+    c.add_argument("--clear", action="store_true", help="清空验收标准")
+    c.set_defaults(fn=cmd_rules)
     c = sub.add_parser("settlements", parents=[common], help="领取未读结算单(工资条)")
     c.set_defaults(fn=cmd_settlements)
     c = sub.add_parser("history", parents=[common], help="查自己的流水")
@@ -264,6 +343,9 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("task_id", type=int)
     c.add_argument("amount", help="带符号金额,如 +8(工资) 或 -2(罚款)")
     c.add_argument("--note", default="", help="雇主评语")
+    c.add_argument("--tags", action="append", metavar="标签",
+                   help=f"结构化扣分/表扬原因,可重复或逗号分隔;"
+                        f"推荐:{'/'.join(SETTLE_TAGS)}")
     c.add_argument("--reviewer", default="employer")
     c.set_defaults(fn=cmd_settle)
     c = sub.add_parser("entry-edit", parents=[common],
@@ -271,6 +353,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("ledger_id", type=int, help="流水号(settle 输出里的 流水 #N)")
     c.add_argument("amount", help="带符号金额,如 +1200 或 -200")
     c.add_argument("--note", default="")
+    c.add_argument("--tags", action="append", metavar="标签",
+                   help="改扣分/表扬标签;不传则保留原标签")
     c.add_argument("--reviewer", default="employer")
     c.set_defaults(fn=cmd_entry_edit)
     c = sub.add_parser("entry-del", parents=[common],

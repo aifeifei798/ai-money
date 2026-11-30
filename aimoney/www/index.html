@@ -93,6 +93,15 @@
         </div>
         <div id="ledgerList" class="rows ledger" aria-live="polite"></div>
       </section>
+
+      <!-- 雇主写给所有 AI 的验收标准:AI 开工前读它(MCP house_rules) -->
+      <section class="section" aria-labelledby="rulesTitle">
+        <div class="section-head">
+          <h2 id="rulesTitle" data-i18n="rulesTitle">House rules</h2>
+          <span class="count" id="rulesState"></span>
+        </div>
+        <div id="rulesBody" class="rules-body"></div>
+      </section>
     </div>
 
     <!-- 单个 AI 账户:它名下的项目列表(项目名只出现在这里,左栏不显示) -->
@@ -130,6 +139,13 @@
           <div class="field wide">
             <label for="e-note" data-i18n="entryNote">Employer note</label>
             <input id="e-note" type="text" placeholder="e.g. Great work, +$300 bonus / crashed in prod, fined" data-i18n-ph="entryNotePh">
+          </div>
+
+          <!-- 结构化扣分/表扬原因:AI 侧在 my_retro 里按标签看自己反复栽在哪 -->
+          <div class="field wide tags-field">
+            <p class="field-label" id="e-tagsLabel" data-i18n="tagsLabel">Reason tags</p>
+            <div class="tag-picker" id="e-tags" role="group" aria-labelledby="e-tagsLabel"></div>
+            <p class="hint" data-i18n="tagsHint">Pick why this is + or − — the agent sees the pattern in its retro.</p>
           </div>
         </div>
         <div class="form-foot">

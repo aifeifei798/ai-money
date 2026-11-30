@@ -646,6 +646,9 @@ select[aria-invalid="true"] { border-color: var(--danger); }
 
 .err { margin: 0; font-size: var(--text-xs); color: var(--danger); }
 
+/* 通用辅助说明(字段下方、面板底部) */
+.hint { margin: 0; font-size: var(--text-xs); color: var(--muted); }
+
 .count { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted); }
 
 /* ---- 空态 / 错误 ---- */
@@ -726,6 +729,128 @@ select[aria-invalid="true"] { border-color: var(--danger); }
 }
 
 .meta b { color: var(--ink); font-weight: 500; }
+
+/* ---- 交活自述(AI finish_work 留的痕,雇主看它决定加还是扣) ---- */
+
+.report {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--hairline);
+}
+
+.report-head {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-caption);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.report-text {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 自评:good / ok / bad 用状态色做底,不是装饰性彩色 —— 语义一眼可辨 */
+.grade {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--ink);
+}
+
+.grade-good { background: var(--layer-tint); color: var(--ok); border-color: var(--ok); }
+.grade-ok { background: var(--layer-subtle); color: var(--warn); border-color: var(--warn); }
+.grade-bad { background: var(--layer-subtle); color: var(--danger); border-color: var(--danger); }
+
+/* ---- 扣分/表扬标签 ---- */
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.tag-chip {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+/* 同一套词表,正/负两色:工资行的标签是表扬,罚款行的标签是扣分原因 */
+.tag-chip.pos { color: var(--ok); border-color: var(--ok); }
+.tag-chip.neg { color: var(--danger); border-color: var(--danger); }
+
+/* 可点选的标签条:aria-pressed 表示选中 */
+.tag-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* 记账表单和编辑行里,标签条横跨整行 */
+.tags-field,
+.edit-tags { grid-column: 1 / -1; }
+
+.tag-toggle {
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: background-color var(--duration-forge) var(--ease-forge),
+              color var(--duration-forge) var(--ease-forge);
+}
+
+.tag-toggle:hover { background: var(--layer-subtle); color: var(--ink); }
+.tag-toggle[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+/* 「清空标签」跟 chip 同排,存在感压到最低(只在有选中时出现) */
+.tag-picker .tag-clear {
+  min-height: 36px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* ---- 验收标准(雇主写给所有 AI,house_rules) ---- */
+
+.rules-body { max-width: var(--measure); display: flex; flex-direction: column; gap: var(--space-3); }
+
+.rules-text {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rules-edit { display: flex; flex-direction: column; gap: var(--space-3); }
+.rules-edit textarea { min-height: 132px; resize: vertical; }
+.rules-actions { display: flex; align-items: center; gap: var(--space-2); }
+
+.rules-edit { display: flex; flex-direction: column; gap: var(--space-3); }
+.rules-edit textarea { min-height: 132px; }
+.rules-actions { display: flex; gap: var(--space-2); }
 
 /* ---- 危险区 ---- */
 

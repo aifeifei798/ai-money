@@ -4,8 +4,10 @@
 并立即 flush,日志走 stderr。实现 initialize / tools/list / tools/call
 / ping,足以接入 ZCode / Claude Code 等标准 MCP 客户端。
 
-只暴露 agent 干活相关工具,没有任何资金操作 —— 防止 agent 自己给
-自己发工资;发钱/罚款只能由持雇主密钥的一侧(CLI/Web)验收核算触发。
+只暴露 agent 干活相关工具(查账 / 开工登记 / 交活留痕 / 复盘),没有任何
+资金操作 —— 防止 agent 自己给自己发工资;发钱/罚款只能由持雇主密钥的一侧
+(CLI/Web)记账触发。initialize 返回 instructions(打工人入职须知),标准
+客户端会把它注入系统提示。
 
 运行:python3 -m aimoney.mcp_server 或直接 python3 aimoney/mcp_server.py
 身份:环境变量 AIMONEY_AGENT(默认 default-agent)
@@ -20,36 +22,65 @@ from pathlib import Path
 
 try:
     from . import paystub
-    from .core import AImoney, CoreError
+    from .core import AImoney, CoreError, SELF_GRADE_LABELS, split_tags
     from .money import fmt, parse_money
 except ImportError:  # 允许直接以脚本方式运行
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from aimoney import paystub
-    from aimoney.core import AImoney, CoreError
+    from aimoney.core import AImoney, CoreError, SELF_GRADE_LABELS, split_tags
     from aimoney.money import fmt, parse_money
 
 SERVER_INFO = {"name": "aimoney", "version": "0.1.0"}
+
+# 连上就进系统提示的「入职须知」。客户端(OpenCode / Claude Code 等)会把它
+# 注入到 <mcp_instructions> —— 这是让接了 MCP 的 AI 真会用的最大杠杆:
+# 规则散在工具描述里,模型常常只扫一眼就忘了。控制在十来行,别挤上下文。
+SERVER_INSTRUCTIONS = (
+    "aimoney 是你(这个 AI)的钱包 + 计件工资系统。你是打工人,规则:\n"
+    "1. 干活即任务:接到活【动手之前】调 start_work 登记(自报工价与分类),"
+    "不要先干活再补登记,也不要干完才想起钱包。\n"
+    "2. 一个活 = 一个账户。别把同一件事拆成多个账户刷收入,重复登记会被拒。\n"
+    "3. 工价按实际工作量估,必须在你当前职级的价带内;别习惯性报满上限,"
+    "报高了雇主会扣回来。想接大活先攒战绩晋升。\n"
+    "4. 干完调 finish_work 交活留痕:干了什么 / 改了哪些文件 / 跑了什么验证 + 自评"
+    "(good/ok/bad)。它不动钱、不改账户状态,只是给雇主的底稿;干砸了如实写,"
+    "隐瞒被发现会罚得更重。\n"
+    "5. 钱只有雇主记:干好了 + 工资,干砸了 − 罚款,余额可为负。"
+    "你这一侧永远没有资金工具。\n"
+    "6. 新会话开场先调 wallet_status;有未读结算单就调 check_settlements 领工资条。"
+    "报工价或挑活之前先调 my_retro,看自己哪类活最亏、常被什么标签扣分。\n"
+    "7. 雇主可能写了验收标准:调 house_rules 读它,照着做能少被罚款。"
+)
+
+
+def _next(hint: str) -> str:
+    """工具输出尾部的「下一步」 —— 在调用当下引导,比系统提示更稳。"""
+    return f"→ 下一步:{hint}"
+
 
 TOOLS = [
     {
         "name": "wallet_status",
         "description": (
-            "查自己的工资条:余额、等级、连击、累计收入、动态提示。"
-            "干好任务发工资,干砸任务扣罚款,余额可以为负(负债)。"),
+            "【开场必调】查工资条:余额、职级、连击、累计收入、距下一级、催工提示。"
+            "新会话一开始、想知道自己现在什么身价、或确认有没有未领工资条时调它。"),
         "inputSchema": {"type": "object", "properties": {}},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False,
+                        "idempotentHint": True, "openWorldHint": False},
     },
     {
         "name": "start_work",
         "description": (
-            "开工登记:把正在干的活登记成一个项目账户并给自己定价 —— 干活即任务,"
-            "不需要雇主挂出。申报价必须在当前职级的单件价带内(级别越高能接的"
-            "单越大,想接大活先攒战绩晋升)。账户可以反复记账:雇主干好了 +工资,"
-            "发现bug干砸了 −罚款,净额 = Σ流水;记账金额雇主说了算。"),
+            "【动手之前调】开工登记 —— 任务的唯一来源:把正在干的活登记成一个"
+            "项目账户并自报工价。申报价必须在你当前职级的单件价带内(级别越高能接的"
+            "单越大),按实际工作量估,别习惯性报满上限。一个活只登记一次:同一件事"
+            "别拆成多个账户刷收入。雇主记账时金额说了算 —— 你这一侧不动钱。"),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "title": {"type": "string", "description": "要干的活,一句话说清"},
-                "bounty": {"type": "string", "description": "自己申报的工价(美元),如 \"300\" 或 \"$1,200\",须在职级价带内"},
+                "bounty": {"type": "string",
+                           "description": "自己申报的工价(美元),如 \"300\" 或 \"$1,200\",须在职级价带内"},
                 "category": {
                     "type": "string",
                     "description": "任务分类:功能/修复/重构/测试/文档/运维/调研/其他,不传默认其他"},
@@ -58,12 +89,64 @@ TOOLS = [
             },
             "required": ["title", "bounty"],
         },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False,
+                        "idempotentHint": False, "openWorldHint": False},
+    },
+    {
+        "name": "finish_work",
+        "description": (
+            "【干完调】交活留痕:写下这次实际干了什么、改了哪些文件、跑了什么验证、"
+            "自评(good/ok/bad)。它不动钱、不改账户状态 —— 只是给雇主记账时的底稿,"
+            "写得越具体、被扣时的争议越少。只能往你自己的账户交。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "integer", "description": "要交活的项目账户编号(start_work 返回的 #)"},
+                "summary": {"type": "string",
+                            "description": "交活自述:干了什么、怎么干的、哪里可能有风险"},
+                "deliverable": {"type": "string",
+                                "description": "交付物:改动的文件/命令/测试结果(可选)"},
+                "self_grade": {"type": "string",
+                               "description": "自评:good(干好了)/ok(还行)/bad(砸了),也接受 好/一般/砸了"},
+            },
+            "required": ["task_id", "summary"],
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False,
+                        "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "check_settlements",
+        "description": (
+            "领工资条:收未读结算单(雇主记账结果 + 余额变化 + 申报vs实发对比 + 提示),"
+            "领完自动标已读。新会话开场、或刚被雇主记账之后调。"),
+        "inputSchema": {"type": "object", "properties": {}},
+        "annotations": {"readOnlyHint": False, "destructiveHint": False,
+                        "idempotentHint": False, "openWorldHint": False},
+    },
+    {
+        "name": "my_retro",
+        "description": (
+            "【报工价之前调】个人复盘:按分类看你的 申报价 vs 实收、好评率、"
+            "最常出现的扣分标签、交活到记账的等待时长 —— 决定接哪类活、报多少钱"
+            "之前先看它,反复栽的那类标签别再犯。"),
+        "inputSchema": {"type": "object", "properties": {}},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False,
+                        "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "house_rules",
+        "description": (
+            "读雇主写的验收标准与偏好(必须跑什么测试、注释语言、禁改哪些文件等)。"
+            "开工前调一次,照着做能少被罚款;雇主没写过就是空。"),
+        "inputSchema": {"type": "object", "properties": {}},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False,
+                        "idempotentHint": True, "openWorldHint": False},
     },
     {
         "name": "list_tasks",
         "description": (
-            "项目账户分页列表(一页 10 个):每个项目 = 一个账户,净额 = Σ流水;"
-            "往账户上可以反复记账(+工资 / −罚款)。"),
+            "看项目账户列表(一页 10 个):每个账户的净额 = Σ流水。想知道手上还有"
+            "哪些活没结、或找活编号时调。"),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -71,19 +154,30 @@ TOOLS = [
                          "description": "页码,从 1 起,不传返回第 1 页"},
             },
         },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False,
+                        "idempotentHint": True, "openWorldHint": False},
     },
     {
-        "name": "check_settlements",
+        "name": "project_detail",
         "description": (
-            "领结算单:领取未读的工资条(雇主核算结果 + 余额变化 + 激励提示),"
-            "领完自动标记已读。"),
-        "inputSchema": {"type": "object", "properties": {}},
+            "查单个账户明细:申报价、你的交活自述、净额、全部流水(每条 ±金额/时间/"
+            "评语/标签)。想知道某件事为什么被扣、谁给你发过钱、当时雇主说了什么时调。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "integer", "description": "项目编号"},
+            },
+            "required": ["task_id"],
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False,
+                        "idempotentHint": True, "openWorldHint": False},
     },
     {
         "name": "task_board",
         "description": (
-            "任务收益榜:赚钱榜 + 赔钱榜,按任务的结算净收益排序,可按分类过滤,"
-            "附每个分类的净收益小结 —— 哪类活最来钱、哪类容易砸,一目了然。"),
+            "【挑活/横向比较时调】全局收益榜:赚钱榜 + 赔钱榜,可按分类过滤,"
+            "附每个分类的净收益小结 —— 哪类活最来钱、哪类容易砸一目了然。"
+            "只想看自己的历史用 my_retro。"),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -93,29 +187,21 @@ TOOLS = [
                 "limit": {"type": "integer", "description": "每榜条数,默认 5"},
             },
         },
-    },
-    {
-        "name": "project_detail",
-        "description": (
-            "查项目账户明细:申报信息、净额、全部流水(每条 ±金额/时间/评语)——"
-            "AI 想查自己的账随时能查,谁给你发过钱、罚过款、说过什么一目了然。"),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "task_id": {"type": "integer", "description": "项目编号"},
-            },
-            "required": ["task_id"],
-        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False,
+                        "idempotentHint": True, "openWorldHint": False},
     },
     {
         "name": "wallet_history",
-        "description": "查自己的账本流水:每笔工资/罚款/调账。",
+        "description": (
+            "查自己的账本流水:每笔工资/罚款/调账。余额对不上、想核对明细时调。"),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "limit": {"type": "integer", "description": "最近 N 条,默认 20"},
             },
         },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False,
+                        "idempotentHint": True, "openWorldHint": False},
     },
 ]
 
@@ -133,29 +219,71 @@ class AgentServer:
             self._m = AImoney()
         return self._m
 
-    # ----- 工具实现(只读 + 干活,无资金操作) -----
+    # ----- 工具实现(只读 + 干活登记/交活留痕,无资金操作) -----
 
     def t_wallet_status(self, args: dict) -> str:
         w = self.m.wallet(self.agent)
         text = paystub.render_status(w)
+        hints = []
         if w["n_unread_settlements"]:
-            text += f"\nℹ️ 有 {w['n_unread_settlements']} 张未读结算单,调用 check_settlements 领取"
-        return text
+            hints.append("调 check_settlements 领工资条")
+        if w["n_delivered_unsettled"]:
+            hints.append(f"已交活 {w['n_delivered_unsettled']} 个还没记账,提醒雇主 settle")
+        if w["n_open_accounts"] and not hints:
+            hints.append("活儿干完调 finish_work 交活留痕")
+        if not hints:
+            hints.append("接新活先调 start_work 登记;报工价前调 my_retro")
+        return text + "\n" + _next(" / ".join(hints))
 
     def t_start_work(self, args: dict) -> str:
         t = self.m.start_work(
             self.agent, str(args["title"]), parse_money(str(args["bounty"])),
             parse_money(str(args.get("penalty") or "0")),
             str(args.get("desc") or ""), args.get("category"))
-        return (f"🛠️ 已开工 #{t['id']} [{t['category']}]「{t['title']}」"
+        text = (f"🛠️ 已开工 #{t['id']} [{t['category']}]「{t['title']}」"
                 f"(申报工价 {fmt(t['bounty'])} / 罚金 {fmt(t['penalty'])},"
                 f"雇主记账时说了算)。开干,干完就行!")
+        hints = ["干完调 finish_work 交活留痕", "别为同一件事再开一个账户"]
+        if self.m.house_rules():
+            hints.append("雇主写了验收标准,开工前调 house_rules 读")
+        return text + "\n" + _next(" / ".join(hints))
+
+    def t_finish_work(self, args: dict) -> str:
+        r = self.m.finish_work(
+            int(args["task_id"]), self.agent, str(args.get("summary") or ""),
+            str(args.get("deliverable") or ""), args.get("self_grade"))
+        grade = (f" · 自评 {SELF_GRADE_LABELS[r['self_grade']]}"
+                 if r["self_grade"] else "")
+        lines = [f"📦 已交活留痕 #{r['task_id']}{grade} —— 不动钱、不改状态,"
+                 f"已记进底稿"]
+        if r["entries"]:
+            lines.append(f"这个账户已有 {r['entries']} 笔流水(钱照原样不动),"
+                         f"交活自述已更新")
+        else:
+            lines.append("账户还没有流水 —— 等雇主记账:干好了 + 工资,干砸了 − 罚款")
+        lines.append(_next("让雇主 settle,之后调 check_settlements 领工资条"))
+        return "\n".join(lines)
+
+    def t_my_retro(self, args: dict) -> str:
+        r = self.m.my_retro(self.agent)
+        if not r["categories"]:
+            return (paystub.render_retro(r) + "\n"
+                    + _next("调 wallet_status 看自己的身价与价带"))
+        return paystub.render_retro(r) + "\n" + \
+            _next("按上面的分类比例报工价;标签里反复出现的那条别再犯")
+
+    def t_house_rules(self, args: dict) -> str:
+        rules = self.m.house_rules()
+        if not rules:
+            return ("雇主还没写验收标准 —— 按常规工程常识干活:改动最小化、改完跑测试、"
+                    "别动无关文件。")
+        return rules + "\n" + _next("照着做再交活")
 
     def t_list_tasks(self, args: dict) -> str:
         p = self.m.projects(int(args.get("page") or 1))
         if not p["tasks"]:
             return ("还没有项目账户。要干活就先 start_work 开工登记,"
-                    "干完雇主会直接记账!")
+                    "干完 finish_work 交活!")
         lines = [f"项目账户 · 第 {p['page']}/{p['pages']} 页 · 共 {p['total']} 个"]
         for t in p["tasks"]:
             net = t["net"]
@@ -163,10 +291,14 @@ class AgentServer:
             line = (f"#{t['id']} [{t['category']}]「{t['title']}」"
                     f" 净额 {sign}{fmt(net)} · {t['entries']} 笔流水"
                     f" · 申报工价 {fmt(t['bounty'])}")
+            if t["submitted_at"]:
+                line += " · 已交活"
             if t["verdict_note"]:
                 line += f" · 最近评语 {t['verdict_note']}"
             lines.append(line)
-        lines.append("→ 账户可以反复记账;干完一件活雇主就往对应账户上记一笔(+工资 / −罚款)。")
+        if p["page"] < p["pages"]:
+            lines.append(f"(下一页 --page {p['page'] + 1})")
+        lines.append("→ 账户可以反复记账:干好了 +工资,干砸了 −罚款。")
         return "\n".join(lines)
 
     def t_task_board(self, args: dict) -> str:
@@ -186,6 +318,7 @@ class AgentServer:
                 sign = "+" if r["earned"] >= 0 else ""
                 lines.append(f"  #{r['id']} [{r['category']}]「{r['title']}」"
                              f" {sign}{fmt(r['earned'])} ({r['settles']} 次结算)")
+        lines.append(_next("自己的历史调 my_retro;某个活为什么被扣调 project_detail"))
         return "\n".join(lines)
 
     def t_project_detail(self, args: dict) -> str:
@@ -193,21 +326,33 @@ class AgentServer:
         t = d["task"]
         lines = [f"项目账户 #{t['id']} [{t['category']}]「{t['title']}」"
                  f" · 申报工价 {fmt(t['bounty'])} / 罚金 {fmt(t['penalty'])}"]
+        if t["assignee"] and t["assignee"] != self.agent:
+            lines.append(f"(这个账户归 {t['assignee']},你只能查不能交活)")
         lines.append(f"净额: {fmt(d['net'])} · 共 {len(d['entries'])} 笔流水")
+        if t["submitted_at"]:
+            grade = SELF_GRADE_LABELS.get(t["self_grade"] or "", "")
+            lines.append(f"交活留痕 {t['submitted_at']}" + (f" · 自评 {grade}" if grade else ""))
+            if t["submission"]:
+                lines.append(f"  自述: {t['submission']}")
+            if t["deliverable"]:
+                lines.append(f"  交付: {t['deliverable']}")
         if not d["entries"]:
             lines.append("(还没有流水,等雇主记账)")
         for e in d["entries"]:
             sign = "+" if e["amount"] >= 0 else ""
             label = "工资" if e["amount"] >= 0 else "罚款"
-            lines.append(f"  #{e['id']} {e['ts']} {label} {sign}{fmt(e['amount'])}"
-                         + (f" · {e['memo']}" if e["memo"] else ""))
+            detail = (f"  #{e['id']} {e['ts']} {label} {sign}{fmt(e['amount'])}"
+                      + (f" · {e['memo']}" if e["memo"] else ""))
+            if e.get("tags"):
+                detail += f" · 标签 {'/'.join(split_tags(e['tags']))}"
+            lines.append(detail)
         return "\n".join(lines)
 
     def t_check_settlements(self, args: dict) -> str:
         bodies = self.m.check_settlements(self.agent)
         if not bodies:
             return "暂无新结算单,继续搬砖~"
-        return "\n\n".join(bodies)
+        return "\n\n".join(bodies) + "\n" + _next("复盘一下:调 my_retro 看自己哪类活最亏")
 
     def t_wallet_history(self, args: dict) -> str:
         rows = self.m.history(self.agent, int(args.get("limit") or 20))
@@ -219,15 +364,19 @@ class AgentServer:
         for r in rows:
             lines.append(f"{r['ts']}  {labels.get(r['kind'], r['kind'])} "
                          f"{fmt(r['amount'])}"
-                         + (f" (任务 #{r['task_id']})" if r["task_id"] else ""))
+                         + (f" (任务 #{r['task_id']})" if r["task_id"] else "")
+                         + (f" · {r['memo']}" if r["memo"] else ""))
         return "\n".join(lines)
 
     HANDLERS = {
         "wallet_status": t_wallet_status,
         "start_work": t_start_work,
+        "finish_work": t_finish_work,
+        "check_settlements": t_check_settlements,
+        "my_retro": t_my_retro,
+        "house_rules": t_house_rules,
         "list_tasks": t_list_tasks,
         "project_detail": t_project_detail,
-        "check_settlements": t_check_settlements,
         "task_board": t_task_board,
         "wallet_history": t_wallet_history,
     }
@@ -241,12 +390,15 @@ class AgentServer:
 
         if method == "initialize":
             client_ver = (msg.get("params") or {}).get("protocolVersion", "2024-11-05")
+            # instructions 会被 OpenCode / Claude Code 等注入系统提示(<mcp_instructions>),
+            # 是让接了 MCP 的 AI 真会用的最大杠杆
             return {
                 "jsonrpc": "2.0", "id": req_id,
                 "result": {
                     "protocolVersion": client_ver,
                     "capabilities": {"tools": {}},
                     "serverInfo": SERVER_INFO,
+                    "instructions": SERVER_INSTRUCTIONS,
                 },
             }
         if method == "ping":

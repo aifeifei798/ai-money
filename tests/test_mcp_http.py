@@ -1,14 +1,19 @@
-"""MCP Streamable HTTP 传输测试:initialize/tools/list/tools/call、token、通知、身份头。"""
+"""MCP Streamable HTTP 传输测试:initialize/tools/list/tools/call、token、身份头。"""
 import json
 import os
+import sys
 import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from urllib.request import Request, urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from aimoney import mcp_http
 from aimoney.core import AImoney
+from mcp_contract import EXPECTED_TOOLS, MONEY_OPS  # noqa: E402
 
 
 def rpc(method, params=None, id_=1):
@@ -65,14 +70,15 @@ class McpHttpTest(unittest.TestCase):
     def test_initialize_and_tools_list(self):
         init = self.initialize()
         self.assertEqual(init["result"]["serverInfo"]["name"], "aimoney")
+        # HTTP 版与 stdio 版共用同一个 handle():instructions 也必须下发
+        self.assertTrue(init["result"].get("instructions"))
         status, body = self.post(rpc("tools/list"))
         self.assertEqual(status, 200)
         tools = json.loads(body)["result"]["tools"]
-        self.assertEqual(len(tools), 7)
+        names = {t["name"] for t in tools}
+        self.assertEqual(names, EXPECTED_TOOLS)
         # 边界:没有任何资金操作工具(排除 settle/adjust/post/claim 等)
-        self.assertFalse([t for t in tools
-                          if t["name"] in ("settle_task", "settle", "adjust",
-                                           "post", "claim", "review")])
+        self.assertFalse(names & MONEY_OPS)
 
     def test_tools_call_wallet_status(self):
         self.initialize()

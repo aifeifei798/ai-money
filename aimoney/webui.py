@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import security
-from .core import AImoney, CoreError
+from .core import AImoney, CoreError, SETTLE_TAGS
 from .security import AuthError
 
 WWW = Path(__file__).resolve().parent / "www"
@@ -47,13 +47,16 @@ def state_payload(m: AImoney) -> dict:
         " ORDER BY id DESC LIMIT 10")
     audit = m.audit()
     return {
-        "tasks": m.projects(page=None)["tasks"],  # 带净额/笔数,前端分页
+        "tasks": m.projects(page=None)["tasks"],  # 带净额/笔数/交活留痕,前端分页
         "wallets": wallets,
         "board": m.task_board(None, 5),
         "ledger": [dict(r) for r in rows],
         "settlements": [dict(r) for r in recent],
         "audit_ok": audit["ok"],
         "audit_problems": audit["problems"],
+        # 雇主写给 AI 的验收标准 + 可选扣分标签词表(前端据此渲染 chips)
+        "house_rules": m.house_rules(),
+        "settle_tags": list(SETTLE_TAGS),
     }
 
 
@@ -136,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         route = self.path.split("?")[0]
         allowed = ("/api/settle", "/api/entry/edit", "/api/entry/delete",
-                   "/api/project/delete")
+                   "/api/project/delete", "/api/rules")
         if route not in allowed:
             self._json(404, {"error": "not found"})
             return
@@ -154,13 +157,17 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/settle":
                 result = self.m.settle_task(
                     int(body["task_id"]), body["amount_fen"],
-                    str(body.get("note") or ""), "web-boss")
+                    str(body.get("note") or ""), "web-boss", tags=body.get("tags"))
             elif route == "/api/entry/edit":
+                # tags 不传 = 保留原标签;传了(含空列表) = 覆盖
                 result = self.m.edit_entry(
                     int(body["ledger_id"]), body["amount_fen"],
-                    str(body.get("note") or ""), "web-boss")
+                    str(body.get("note") or ""), "web-boss", tags=body.get("tags"))
             elif route == "/api/entry/delete":
                 result = self.m.delete_entry(int(body["ledger_id"]))
+            elif route == "/api/rules":
+                text = self.m.set_house_rules(str(body.get("text") or ""))
+                result = {"house_rules": text, "cleared": not text}
             else:  # /api/project/delete
                 result = self.m.delete_task(int(body["task_id"]))
             self._json(200, result)

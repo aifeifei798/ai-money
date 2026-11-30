@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     assignee     TEXT,
     submission   TEXT NOT NULL DEFAULT '',
     deliverable  TEXT NOT NULL DEFAULT '',
+    self_grade   TEXT,
     verdict      TEXT,
     verdict_note TEXT NOT NULL DEFAULT '',
     reviewer     TEXT,
@@ -70,7 +71,8 @@ CREATE TABLE IF NOT EXISTS ledger (
     task_id  INTEGER,
     verdict  TEXT,
     reviewer TEXT NOT NULL DEFAULT '',
-    memo     TEXT NOT NULL DEFAULT ''
+    memo     TEXT NOT NULL DEFAULT '',
+    tags     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_agent ON ledger(agent);
 
@@ -129,6 +131,14 @@ class Store:
             scols = {r[1] for r in conn.execute("PRAGMA table_info(settlements)")}
             if "ledger_id" not in scols:
                 conn.execute("ALTER TABLE settlements ADD COLUMN ledger_id INTEGER")
+            # 旧库迁移:tasks 补 self_grade(AI 交活自评)、ledger 补 tags(雇主扣分标签)
+            # —— 两者都不是资金字段,故不进封条字段表,老封条依然对得上
+            if "self_grade" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN self_grade TEXT")
+            lcols = {r[1] for r in conn.execute("PRAGMA table_info(ledger)")}
+            if "tags" not in lcols:
+                conn.execute(
+                    "ALTER TABLE ledger ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
             # 回填(幂等):同一任务下按写入顺序配对未关联的流水/结算单
             # —— 两者在同一事务里成对写入,顺序天然一致
             nulls = conn.execute(
