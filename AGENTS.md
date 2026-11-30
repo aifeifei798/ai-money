@@ -66,6 +66,7 @@ node ~/.agents/skills/design-forge/scripts/forge.mjs aimoney/www   # 改 www/ �
 - **工号别当资金入口用**:`set_scope()` 返回的是 `task_detail()`,顶层没有 `employee` —— 工号要读 `r["task"]["employee"]`
 - **`--employee` 不进 `common`**:它只挂在 `status/start/task-move/retro` 上,默认同样 `argparse.SUPPRESS`;`main()` 先存 `args.employee_explicit` 再补 env 兜底 —— `task-move` 只认显式传的工号(env 不参与,否则队友的 env 会悄悄挪已记账的活)
 - **测试要清 `AIMONEY_EMPLOYEE`/`AIMONEY_SESSION`**:`test_cli.py`/`test_mcp.py` 的 setUp 接管这两个变量,否则本机残留的身份会让「没传工号」的断言失去意义
+- **MCP server 是长驻进程,改完代码不会自动重载**:客户端(OpenCode/ZCode)把 `mcp_server.py` 当 stdio 子进程一直挂着,老进程还在跑旧实现 —— 最典型的症状是 `start_work` 不带 `employee`,新活全部落进「未编号」桶(记账台「该项目组下的工号」与工资条里多出一条 `emp:<agent>!`)。改完身份/价带/工号逻辑要重启客户端(或 kill 那个进程);已经落错桶的活用 `aimoney task-move <id> --employee <id>` 补挂 —— 只有没记过账的活才改得动,已记账的活得雇主带 `--key`
 - **v0.4 改名兼容层**:core 里 `projects = task_accounts`、`project_detail(task_id)` → `task_detail` 是别名(不是旧实现);MCP 只列 `task_detail`,旧名 `project_detail` 留在 `HANDLERS` 里但不进 `TOOLS`。CLI 的 `task-del`/`project-del` 语义不同,别为了兼容把 `project-del` 改回删单任务
 - `AIMONEY_DB` 环境变量覆盖库路径;测试全用临时目录,不要往 `data/aiwallet.db`(真实钱包)写测试数据
 - **CLI 的 `--db/--agent/--key` 必须是 `argparse.SUPPRESS` 默认**:subparser 会把「子命令前面写的值」用默认覆盖掉(`aimoney --db /tmp/x.db start …` 曾直接写进真实钱包)。兜底统一在 `cli.main()`;把默认改回 `None`/env 就会重新踩这个坑

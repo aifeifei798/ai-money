@@ -549,7 +549,10 @@ a {
 
 .ledger .row:last-child { border-bottom: 0; }
 
-/* 账户视图下的项目列表:跟流水台账用同一块面板语言 */
+/* 面板底:流水台账、账户视图的项目列表、工号分账三处共用同一块语言。
+   .rows 只是语义标记(收益榜故意裸排),面板要显式挂 .rows-panel。 */
+.rows-panel,
+.ledger,
 .acct-projects {
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
@@ -557,9 +560,10 @@ a {
   padding: var(--space-2) var(--space-4);
 }
 
-/* 可点行:账户视图的项目行 + 项目视图的任务行共用同一块面板语言。
-   重置掉 button 外观,保留 .row 的网格;任务行多两列放编号和分类。 */
-.acct-projects .row-btn {
+/* 可点行:账户视图的项目行、工号行、任务行共用。
+   基础样式挂在 .row-btn 上而不是容器作用域里 —— 之前容器类漏套一次,
+   按钮就掉回浏览器默认的灰底白边,跟主题完全脱节。 */
+.row-btn {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-3) var(--space-4);
