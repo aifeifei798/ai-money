@@ -4,7 +4,7 @@
     aimoney start / status / list / finish / retro / rules / settlements / history / board
 
     # 雇主侧(资金操作,必须持密钥)
-    aimoney settle / entry-edit / entry-del / project-del / adjust / audit / serve
+    aimoney settle / entry-edit / entry-del / project-del / wallet-del / adjust / audit / serve
     # 例外:rules 读不需要密钥,只有 --set 写要
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ def die(msg: str, code: int = 1):
 
 def require_key(args) -> None:
     try:
-        security.verify(args.key or os.environ.get("AIMONEY_ADMIN_KEY"))
+        security.verify(getattr(args, "key", None) or os.environ.get("AIMONEY_ADMIN_KEY"))
     except AuthError as e:
         die(str(e), 2)
 
@@ -237,6 +237,14 @@ def cmd_project_del(a):
           f"{r['agent']} 现余额 {fmt(r['balance'])}")
 
 
+def cmd_wallet_del(a):
+    require_key(a)
+    m = AImoney(a.db)
+    r = m.wallet_del(a.wallet_agent)
+    print(f"🗑️ 钱包 {a.wallet_agent} 已删除(余额 {fmt(r['removed_balance'])},"
+          f"无流水无项目)")
+
+
 def cmd_adjust(a):
     require_key(a)
     m = AImoney(a.db)
@@ -272,11 +280,14 @@ def _agent(a) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--db", default=os.environ.get("AIMONEY_DB"),
+    # 这三个必须用 SUPPRESS 默认:subparser 会把「子命令前面写的值」用默认值覆盖掉
+    # (实测 `aimoney --db /tmp/x.db start …` 会写进 data/aiwallet.db,
+    #  同理 --key/--agent)。SUPPRESS 让没写的层不写值,由 main() 统一兜底。
+    common.add_argument("--db", default=argparse.SUPPRESS,
                         help="数据库文件路径(默认 data/aiwallet.db,可用 AIMONEY_DB)")
-    common.add_argument("--agent", default=None,
+    common.add_argument("--agent", default=argparse.SUPPRESS,
                         help="agent 身份(默认取 AIMONEY_AGENT,再默认 default-agent)")
-    common.add_argument("--key", default=None,
+    common.add_argument("--key", default=argparse.SUPPRESS,
                         help="雇主密钥(默认取 AIMONEY_ADMIN_KEY)")
 
     p = argparse.ArgumentParser(
@@ -365,6 +376,12 @@ def build_parser() -> argparse.ArgumentParser:
                        help="删除整个项目账户:流水/结算单一并清掉,余额同步扣回")
     c.add_argument("task_id", type=int)
     c.set_defaults(fn=cmd_project_del)
+    c = sub.add_parser("wallet-del", parents=[common],
+                       help="删除空钱包(雇主):清掉误报工留下的僵尸账户;"
+                            "有流水或有项目则拒绝,免得留下查不出的孤儿账")
+    c.add_argument("wallet_agent", metavar="agent",
+                   help="钱包身份(必须余额 0、无流水、无项目)")
+    c.set_defaults(fn=cmd_wallet_del)
     c = sub.add_parser("adjust", parents=[common], help="手工调账:奖金/修正(雇主)")
     c.add_argument("agent")
     c.add_argument("--amount", required=True, help="正负皆可,如 5 或 -3")
@@ -393,6 +410,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    # --db/--agent/--key 在 build_parser 里是 SUPPRESS 默认:子命令前面写的值
+    # 不会被子命令的默认覆盖,这里统一补环境变量兜底。
+    args.db = getattr(args, "db", None) or os.environ.get("AIMONEY_DB")
+    args.agent = getattr(args, "agent", None) or os.environ.get("AIMONEY_AGENT")
+    args.key = getattr(args, "key", None) or os.environ.get("AIMONEY_ADMIN_KEY")
     try:
         args.fn(args)
     except CoreError as e:

@@ -361,6 +361,32 @@ class AImoney:
                 "removed_net": sums["total"],
                 "balance": w["balance"] if w else 0}
 
+    def wallet_del(self, agent: str) -> dict:
+        """删除空钱包(雇主):清掉误报工留下的僵尸账户。
+
+        只允许删「余额为 0、没有流水、没有项目」的钱包 —— 带过钱或挂过项目的
+        钱包删掉会留下孤儿流水(audit 是按钱包遍历的,查不出),等于抹掉发薪
+        历史。要清有内容的账户先 project-del。
+        """
+        with self.store.tx() as conn:
+            w = conn.execute("SELECT * FROM wallets WHERE agent=?", (agent,)).fetchone()
+            if w is None:
+                raise CoreError(f"钱包 {agent} 不存在")
+            entries = conn.execute(
+                "SELECT COUNT(*) AS c FROM ledger WHERE agent=?", (agent,)).fetchone()["c"]
+            if entries:
+                raise CoreError(
+                    f"钱包 {agent} 有 {entries} 笔流水(余额 {fmt(w['balance'])}),"
+                    f"不能删 —— 先 entry-del 逐笔撤回,或改用 adjust")
+            tasks = conn.execute(
+                "SELECT COUNT(*) AS c FROM tasks WHERE assignee=?", (agent,)).fetchone()["c"]
+            if tasks:
+                raise CoreError(
+                    f"钱包 {agent} 名下还有 {tasks} 个项目,先 project-del 再删钱包")
+            conn.execute("DELETE FROM wallets WHERE agent=?", (agent,))
+            self.store.seal(conn)
+        return {"agent": agent, "removed_balance": w["balance"]}
+
     def finish_work(self, task_id: int, agent: str, summary: str,
                     deliverable: str = "", self_grade=None) -> dict:
         """交活留痕:写下「这次实际干了什么 / 改了什么 / 跑了什么验证 / 自评」。

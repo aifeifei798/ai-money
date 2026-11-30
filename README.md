@@ -149,6 +149,7 @@ python3 -m aimoney entry-edit 2 -350 --note "crashed twice"    # correct an entr
 python3 -m aimoney entry-edit 2 +500 --tags ""                 # `--tags ""` clears the tags
 python3 -m aimoney entry-del 3                                 # delete an entry
 python3 -m aimoney project-del 4                               # delete a whole project account
+python3 -m aimoney wallet-del default-agent                    # delete a never-paid wallet (0 balance, no entries, no projects)
 python3 -m aimoney adjust default-agent --amount 15 --memo "coffee money"
 python3 -m aimoney rules --set "run unittest; never touch www/"  # acceptance criteria every agent reads
 python3 -m aimoney board          # earnings board: top earners / money losers / per-category
@@ -210,7 +211,7 @@ And the employer's side of the conversation: **house rules** (`aimoney rules --s
 ## Keeping the AI from paying itself
 
 1. **Privilege split**: the AI side (MCP/CLI) has **no money-moving tools**; opening an account moves nothing; +/− entries only happen on the employer side with the key, and the amount is the employer's call.
-2. **Employer key**: `data/admin.key` (chmod 600) or `AIMONEY_ADMIN_KEY`; all employer-side money ops (`settle/entry-edit/entry-del/project-del/adjust`) verify it.
+2. **Employer key**: `data/admin.key` (chmod 600) or `AIMONEY_ADMIN_KEY`; all employer-side ops (`settle/entry-edit/entry-del/project-del/wallet-del/adjust`) verify it.
 3. **Every entry is tied to a task**: task_id + verdict (+/−) + reviewer. The employer may edit/delete entries to fix mistakes (against add-only hoarding and sloppy bookkeeping), but corrections update the wallet balance and the pay stub **in the same transaction**.
 4. **Audit + ledger seal**: every money operation recomputes an HMAC-SHA256 seal of the whole ledger (`meta` table; key in `data/ledger.key`, chmod 600, or `AIMONEY_LEDGER_KEY`). `aimoney audit` recomputes every wallet from the ledger, cross-checks settlements against entries, and verifies the seal — direct DB edits that skip the core are caught. Move the DB somewhere else, and you must move its `ledger.key` too, or the audit reports a seal mismatch.
 5. **Honest threat model**: an AI that can run arbitrary shell as the same OS user can technically read the key file or the DB — the goal here is "no casual self-payment + a fully auditable trail", not defense against a malicious AI. To harden: put `data/` under a separate user the AI can't write, or run the wallet service under its own account.

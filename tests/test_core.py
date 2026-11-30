@@ -259,6 +259,39 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(self.m.projects(1)["total"], 0)
         self.assertTrue(self.m.audit()["ok"])
 
+    def test_delete_wallet_only_empty(self):
+        """僵尸钱包(default-agent 误报工)能删;带过钱/挂过项目的不能。"""
+        ghost = self.m.start_work("ghost", "随手一报", 10000)
+        self.m.delete_task(ghost["id"])            # 账户删掉后钱包留下,余额 0
+        self.assertIsNotNone(self.m.store.q1(
+            "SELECT agent FROM wallets WHERE agent='ghost'"))
+        r = self.m.wallet_del("ghost")
+        self.assertEqual(r["removed_balance"], 0)
+        # wallet() 对不存在的 agent 合成零钱包,所以存在性要查表
+        self.assertIsNone(self.m.store.q1(
+            "SELECT agent FROM wallets WHERE agent='ghost'"))
+        self.assertEqual(self.m.wallet("ghost")["balance"], 0)
+        self.assertTrue(self.m.audit()["ok"])
+
+        rich = self.m.start_work("rich", "活", 90000)
+        self.m.settle_task(rich["id"], 50000)
+        with self.assertRaises(CoreError):
+            self.m.wallet_del("rich")
+        # 净额归零但有过流水:仍拒绝(删了会留下查不出的孤儿流水)
+        self.m.settle_task(rich["id"], -50000)
+        self.assertEqual(self.m.wallet("rich")["balance"], 0)
+        with self.assertRaises(CoreError):
+            self.m.wallet_del("rich")
+        # 名下还有项目:先 project-del
+        self.m.settle_task(rich["id"], 50000)
+        self.m.start_work("busy", "另一个活", 10000)
+        with self.assertRaises(CoreError):
+            self.m.wallet_del("busy")
+        self.assertIsNotNone(self.m.store.q1(
+            "SELECT agent FROM wallets WHERE agent='busy'"))
+        with self.assertRaises(CoreError):
+            self.m.wallet_del("nonexistent")
+
     def test_legacy_settlement_backfill(self):
         """老库的结算单没有 ledger_id,打开时按写入顺序回填。"""
         self.m.start_work("coder", "活", 10000)

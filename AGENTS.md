@@ -30,7 +30,8 @@ Dockerfile / docker-compose.yml / .github/workflows/docker.yml
               镜像(amd64/arm64/armv7,推 ghcr.io/aifeifei798/ai-money)+ webui:17788 + mcp:17790 成对部署
 ```
 
-- **防自发自付是硬边界**:AI 侧(cli/MCP)不允许出现任何资金操作;`settle/adjust/entry-edit/entry-del/project-del` 不许进 MCP 工具列表;每笔资金变动必挂 task_id + verdict(+/−) + reviewer;核算时往 `ledger` 追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水;每次流水变动后必须调 `store.seal(conn)` 重算账本封条(HMAC-SHA256,密钥在 `data/ledger.key`);`aimoney audit` 必须保持能查出篡改(从流水重算钱包 + 校验封条)
+- **防自发自付是硬边界**:AI 侧(cli/MCP)不允许出现任何资金操作;`settle/adjust/entry-edit/entry-del/project-del/wallet-del` 不许进 MCP 工具列表;每笔资金变动必挂 task_id + verdict(+/−) + reviewer;核算时往 `ledger` 追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水;每次流水变动后必须调 `store.seal(conn)` 重算账本封条(HMAC-SHA256,密钥在 `data/ledger.key`);`aimoney audit` 必须保持能查出篡改(从流水重算钱包 + 校验封条)
+- `wallet-del` 只删「余额 0、无流水、无项目」的钱包:`wallet()` 对不存在的 agent 会合成零钱包(查存在性要查表),留孤儿流水 audit 查不出,所以有内容的账户先 `project-del`
 - 循环导入曾踩过坑:`fmt`/`parse_money` 放 `money.py`,`CoreError` 放 `errors.py`,谁都不准反向 import
 - `mcp_server.py` 顶部有"直接以脚本运行"的 bootstrap(sys.path 兜底),测试用 `cwd=/` 验证过,别删
 
@@ -53,3 +54,5 @@ node ~/.agents/skills/design-forge/scripts/forge.mjs aimoney/www   # 改 www/ �
 - 前端 `www/app.js` 用 DOM `textContent` 构建(防 XSS),所有颜色走 `www/forge-tokens.css` + `app.css :root` token,禁止字面色值/新字体;UI 改动过 design-forge Floor 红线
 - 结算单文本(`paystub.render_settlement`)生成后存库原样发放,渲染函数签名改动会影响历史记录展示
 - `AIMONEY_DB` 环境变量覆盖库路径;测试全用临时目录,不要往 `data/aiwallet.db`(真实钱包)写测试数据
+- **CLI 的 `--db/--agent/--key` 必须是 `argparse.SUPPRESS` 默认**:subparser 会把「子命令前面写的值」用默认覆盖掉(`aimoney --db /tmp/x.db start …` 曾直接写进真实钱包)。兜底统一在 `cli.main()`;把默认改回 `None`/env 就会重新踩这个坑
+- **库是 WAL 模式**:判断测试有没有污染 `data/aiwallet.db` 别用 `md5sum`(主文件不随写变动),查表行数;`tests/test_cli.py` 的 tearDown 有护栏

@@ -165,6 +165,7 @@ python3 -m aimoney entry-edit 2 -350 --note "崩了两次"    # 纠错:余额与
 python3 -m aimoney entry-edit 2 +500 --tags ""            # --tags "" 清空标签
 python3 -m aimoney entry-del 3                            # 删一条流水
 python3 -m aimoney project-del 4                          # 删整个项目账户
+python3 -m aimoney wallet-del default-agent               # 删从没发过钱的空钱包(余额 0、无流水、无项目)
 python3 -m aimoney adjust default-agent --amount 5 --memo "季度奖"  # 没登记的活补记/调账
 python3 -m aimoney rules --set "必须跑 unittest;不许动 www/"  # 写验收标准,所有 AI 开工前读
 python3 -m aimoney board          # 任务收益榜:赚钱榜 + 赔钱榜 + 分类小结
@@ -262,6 +263,7 @@ python3 -m aimoney serve          # 记账台 http://127.0.0.1:17788(或 ./serve
    CLI/Web 的 settle/adjust 全部校验。
 3. **入账必挂任务**:每笔资金变动都引用 task_id + verdict(+/−) + reviewer,
    核算时追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水。
+   删除类操作(`project-del`/`wallet-del`)同样要密钥,且只允许删空钱包。
 4. **对账审计 + 账本封条**:每次流水变动后 core 重算账本的 HMAC-SHA256 封条
    (`meta` 表;密钥在 `data/ledger.key`,600,或 `AIMONEY_LEDGER_KEY`),
    `aimoney audit` 从流水重算每个钱包、核对结算单与流水一致、并校验封条 ——
