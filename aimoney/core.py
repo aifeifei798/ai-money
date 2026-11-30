@@ -1,8 +1,13 @@
 """业务核心:开工登记 → 干活 → 雇主记账核算(+/−)→ 结算单。
 
+三级结构:钱包(agent)→ 项目(一次会话/一条工作流)→ 任务(可记账的账户)。
+钱只挂在任务上 —— 项目只是分组与汇总,audit 链保持「每笔钱指向一个具体任务」。
+
 规则要点:
 - 金额一律整数「分」;余额可以为负(罚款才有牙齿)。
-- 任务 = 项目账户:可反复记账,净额 = Σ流水;资金只能走 settle / adjust。
+- 任务 = 可记账账户:可反复记账,净额 = Σ流水;资金只能走 settle / adjust。
+- start_work 传 session/project 就归进对应项目(同 agent + 同 session 复用一条);
+  不传就进该 agent 的「未归组」桶(store.UNFILED_SESSION)。
 - 每条流水生成一张结算单(工资条),agent 通过 check_settlements 领取。
 - 流水只在核算时写入,雇主纠错(edit/delete entry)可改删;每次流水变动后
   必须重算账本封条(store.seal),audit 校验封条与「从流水重算」的一致性。
@@ -12,7 +17,7 @@ from __future__ import annotations
 from . import paystub
 from .errors import CoreError
 from .money import MAX_FEN, fmt, parse_money  # noqa: F401  (re-export)
-from .store import Store, now
+from .store import Store, UNFILED_SESSION, now
 
 
 def _check_amount_fen(amount_fen) -> int:
@@ -61,6 +66,29 @@ def _norm_tags(tags) -> str:
 def split_tags(tag_str: str) -> list[str]:
     """ledger.tags 的逗号串 → list(paystub / UI 用)。"""
     return [t for t in tag_str.split(",") if t]
+
+
+# 项目(会话)键的收敛规则:session 是「同一会话的活算一条」的依据,name 是给人看的标题。
+# 都只做截断与去空白,不报错 —— AI 传什么脏值都不该把开工登记挡死。
+MAX_SESSION_LEN = 64
+MAX_PROJECT_NAME_LEN = 60
+
+
+def _norm_session(session) -> str:
+    """会话标识 → 项目键;空串就是「未归组」桶(见 store.UNFILED_SESSION)。"""
+    s = str(session or "").strip()
+    return s[:MAX_SESSION_LEN]
+
+
+def _norm_project(name) -> str:
+    """项目显示名 → 存库值;空则留空,前端按「未命名」渲染。"""
+    return str(name or "").strip()[:MAX_PROJECT_NAME_LEN]
+
+
+def _project_key(session) -> tuple[str, bool]:
+    """(项目键, 是不是显式归过组)。显式传了 session 才算归组,没传走未归组桶。"""
+    s = _norm_session(session)
+    return (s or UNFILED_SESSION, bool(s))
 
 
 def _norm_grade(grade) -> str | None:
@@ -151,13 +179,21 @@ class AImoney:
 
     def start_work(self, agent: str, title: str, bounty_fen: int,
                    penalty_fen: int = 0, desc: str = "",
-                   category: str | None = None) -> dict:
+                   category: str | None = None,
+                   session: str | None = None, project: str | None = None) -> dict:
         """开工登记:AI 把正在干的活登记成任务(干活即任务,没有挂任务这一说)。
 
         这是任务的唯一来源。定价是 AI 自己申报的,但必须在当前职级的
         单件价带内 —— 级别越高能接的单越大(想接大活先攒战绩晋升);
         雇主记账时不受此限,金额说了算 —— 雇主的职能只是防止 AI 给自己
         发离谱工资;开工登记不动钱。
+
+        session / project 两个参数都可选,钱**不**挂在项目上,项目只是分组:
+        - session 传本次会话的 id(OpenCode 的 $OPENCODE_SESSION_ID / ZCode 的同类
+          变量),同一 agent + 同一 session 复用同一个项目,一次会话里的活聚在一起;
+        - project 是项目显示名(一句话,如「三级账户结构改造」),同一 session 再传
+          会覆盖旧名 —— 让 AI 中途把名字改准;
+        - 都不传 → 进该 agent 的「未归组」桶(不报错,只是雇主那边看起来散)。
         """
         if not title or not title.strip():
             raise CoreError("开工必须写清要干的活(title)")
@@ -176,22 +212,53 @@ class AImoney:
                     f"申报工价 {fmt(bounty_fen)} 超出你的级别价带 "
                     f"{fmt(band_min)}-{fmt(band_max)}({lvl['title']})。"
                     f"想接更大的单,先攒累计收入晋升;雇主记账时可以多给。")
+            pid = self._upsert_project(conn, agent, session, project)
             cur = conn.execute(
                 "INSERT INTO tasks(title, desc, category, bounty, penalty, status,"
-                " assignee, claimed_at, created_at)"
-                " VALUES(?,?,?,?,?, 'claimed', ?, ?, ?)",
+                " assignee, claimed_at, created_at, project_id)"
+                " VALUES(?,?,?,?,?, 'claimed', ?, ?, ?, ?)",
                 (title.strip(), desc.strip(), self._norm_category(category),
-                 bounty_fen, penalty_fen, agent, now(), now()),
+                 bounty_fen, penalty_fen, agent, now(), now(), pid),
             )
             task_id = cur.lastrowid
         return self.task(task_id)
 
+    def set_scope(self, task_id: int, session=None, project=None) -> dict:
+        """把某个已有任务改挂到 session/项目下(雇主纠错用,不动钱)。
+
+        老库回填、AI 忘了传 session、或雇主想重新归组都走这里:按
+        agent + session upsert 项目,再改 tasks.project_id。
+        session 不传就原样不动;project 不传则保留已有项目名。
+        """
+        task = self.task(task_id)
+        if task is None:
+            raise CoreError(f"任务 #{task_id} 不存在")
+        agent = task["assignee"]
+        if not agent:
+            raise CoreError(f"任务 #{task_id} 还没有指派 agent,不能归项目")
+        with self.store.tx() as conn:
+            pid = task["project_id"]
+            if session is None and project is None:
+                raise CoreError("改挂项目至少要传 session 或 project 之一")
+            if session is not None:
+                pid = self._upsert_project(conn, agent, session, project)
+            elif project is not None:
+                cur = self.store.q1("SELECT * FROM projects WHERE id=?", (pid,)) if pid else None
+                if cur is not None:
+                    conn.execute("UPDATE projects SET name=?, updated_at=? WHERE id=?",
+                                 (_norm_project(project), now(), pid))
+                else:
+                    pid = self._upsert_project(conn, agent, None, project)
+            conn.execute("UPDATE tasks SET project_id=? WHERE id=?", (pid, task_id))
+        return self.task_detail(task_id)
+
     def settle_task(self, task_id: int, amount_fen: int, note: str = "",
                     reviewer: str = "employer", tags=None) -> dict:
-        """核算记账:往项目账户上记一条流水 —— 干好了 +,干砸了 −。
+        """核算记账:往任务账户上记一条流水 —— 干好了 +,干砸了 −。
 
-        任务 = 项目账户,可以反复记账:先 +1200(干得好,加奖金),
-        过几天发现 bug 崩了再补 −200,项目净额 = Σ流水。
+        任务是可记账账户,可以反复记:先 +1200(干得好,加奖金),
+        过几天发现 bug 崩了再补 −200,账户净额 = Σ流水。项目只是分组,
+        钱不挂在项目上 —— audit 链始终是「每笔流水指向一个具体任务」。
         - 金额由雇主定(AI 申报的工价只是参考);
         - amount > 0:挣到工资,连击 +1;amount < 0:扣罚款,连击清零;
         - tags 是结构化评语标签(如 bug/未测试/超范围),进 ledger.tags
@@ -237,9 +304,10 @@ class AImoney:
                 (task_id,)).fetchone()["c"]
 
             snapshot = self._snapshot(conn, agent)
-            body = paystub.render_settlement(snapshot, dict(task), amount_fen,
-                                             memo, reviewer, net=net, entries=entries,
-                                             tags=split_tags(tag_str))
+            body = paystub.render_settlement(
+                snapshot, dict(task), amount_fen, memo, reviewer,
+                net=net, entries=entries, tags=split_tags(tag_str),
+                project_name=self._project_name(conn, task["project_id"]))
             conn.execute(
                 "INSERT INTO settlements(ts, agent, task_id, amount, verdict,"
                 " verdict_note, reviewer, body, ledger_id) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -294,9 +362,10 @@ class AImoney:
                 (task["id"],)).fetchone()["c"]
 
             snapshot = self._snapshot(conn, agent)
-            body = paystub.render_settlement(snapshot, dict(task), amount_fen,
-                                             memo, reviewer, net=net, entries=entries,
-                                             tags=split_tags(tag_str))
+            body = paystub.render_settlement(
+                snapshot, dict(task), amount_fen, memo, reviewer,
+                net=net, entries=entries, tags=split_tags(tag_str),
+                project_name=self._project_name(conn, task["project_id"]))
             conn.execute("DELETE FROM settlements WHERE ledger_id=?", (ledger_id,))
             conn.execute(
                 "INSERT INTO settlements(ts, agent, task_id, amount, verdict,"
@@ -334,39 +403,95 @@ class AImoney:
                 "removed": row["amount"], "net": net, "entries": entries,
                 "balance": w["balance"]}
 
+    def _purge_tasks(self, conn, task_ids: list[int]) -> dict:
+        """删任务(连带流水与结算单),按 agent 汇总扣回钱包 —— 调用方必须 seal。
+
+        扣回口径与 delete_entry 一致:balance 扣 Σ金额,累计入账只扣正流水。
+        一次处理一批,免得 delete_project 逐任务扣时把连击/累计算乱。
+        """
+        if not task_ids:
+            return {"removed_net": 0, "entries": 0, "agents": {}}
+        marks = ",".join("?" * len(task_ids))
+        entries = conn.execute(
+            f"SELECT COUNT(*) AS c FROM ledger WHERE task_id IN ({marks})",
+            tuple(task_ids)).fetchone()["c"]
+        rows = conn.execute(
+            f"SELECT agent, COALESCE(SUM(amount),0) AS total,"
+            f" COALESCE(SUM(MAX(amount,0)),0) AS earned"
+            f" FROM ledger WHERE task_id IN ({marks}) GROUP BY agent",
+            tuple(task_ids)).fetchall()
+        agents = {}
+        for r in rows:
+            agents[r["agent"]] = {"total": r["total"], "earned": r["earned"]}
+            conn.execute(
+                "UPDATE wallets SET balance=balance-?, total_earned=total_earned-?"
+                " WHERE agent=?", (r["total"], r["earned"], r["agent"]))
+        conn.execute(f"DELETE FROM ledger WHERE task_id IN ({marks})", tuple(task_ids))
+        conn.execute(f"DELETE FROM settlements WHERE task_id IN ({marks})", tuple(task_ids))
+        conn.execute(f"DELETE FROM tasks WHERE id IN ({marks})", tuple(task_ids))
+        return {"removed_net": sum(a["total"] for a in agents.values()),
+                "entries": entries, "agents": agents}
+
+    def _balance_of(self, conn, agent: str | None) -> int:
+        """事务内读某个钱包的余额(agent 为空/不存在都算 0)。"""
+        if not agent:
+            return 0
+        w = conn.execute("SELECT balance FROM wallets WHERE agent=?", (agent,)).fetchone()
+        return w["balance"] if w else 0
+
     def delete_task(self, task_id: int) -> dict:
-        """删除整个项目账户:流水、结算单一并清掉,钱包余额同步扣回。"""
+        """删除单个任务账户:它的流水与结算单一并清掉,钱包余额同步扣回。
+
+        项目只是分组容器:删掉最后一个任务后,空项目也顺手删掉(没任务就没得说)。
+        要连整条会话带所有任务一起清,用 delete_project。
+        """
         with self.store.tx() as conn:
             task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
             if task is None:
                 raise CoreError(f"任务 #{task_id} 不存在")
             agent = task["assignee"]
-            sums = conn.execute(
-                "SELECT COALESCE(SUM(amount),0) AS total,"
-                " COALESCE(SUM(MAX(amount,0)),0) AS earned"
-                " FROM ledger WHERE task_id=?", (task_id,)).fetchone()
-            if agent:
-                self._ensure_wallet(conn, agent)
-                conn.execute(
-                    "UPDATE wallets SET balance=balance-?,"
-                    " total_earned=total_earned-? WHERE agent=?",
-                    (sums["total"], sums["earned"], agent))
-            conn.execute("DELETE FROM ledger WHERE task_id=?", (task_id,))
-            conn.execute("DELETE FROM settlements WHERE task_id=?", (task_id,))
-            conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+            pid = task["project_id"]
+            res = self._purge_tasks(conn, [task_id])
+            pruned = 0
+            if pid and conn.execute("SELECT 1 FROM projects WHERE id=?",
+                                    (pid,)).fetchone():
+                if not conn.execute("SELECT 1 FROM tasks WHERE project_id=?",
+                                    (pid,)).fetchone():
+                    conn.execute("DELETE FROM projects WHERE id=?", (pid,))
+                    pruned = 1
             self.store.seal(conn)
-            w = (conn.execute("SELECT * FROM wallets WHERE agent=?",
-                              (agent,)).fetchone() if agent else None)
-        return {"task_id": task_id, "agent": agent,
-                "removed_net": sums["total"],
-                "balance": w["balance"] if w else 0}
+            balance = self._balance_of(conn, agent)
+        return {"task_id": task_id, "agent": agent, "project_id": pid,
+                "removed_net": res["removed_net"], "entries": res["entries"],
+                "project_pruned": pruned, "balance": balance}
+
+    def delete_project(self, project_id: int) -> dict:
+        """删整条项目(会话):名下所有任务连同流水、结算单一并清掉,余额同步扣回。
+
+        项目本身不持钱,扣回是按「这批任务的 Σ流水」做的 —— 跨 agent 也扣得平。
+        """
+        with self.store.tx() as conn:
+            proj = conn.execute("SELECT * FROM projects WHERE id=?",
+                                (project_id,)).fetchone()
+            if proj is None:
+                raise CoreError(f"项目 #{project_id} 不存在"
+                                "(项目编号用 aimoney projects 查;要删单个任务账户用 task-del)")
+            ids = [r["id"] for r in conn.execute(
+                "SELECT id FROM tasks WHERE project_id=?", (project_id,)).fetchall()]
+            res = self._purge_tasks(conn, ids)
+            conn.execute("DELETE FROM projects WHERE id=?", (project_id,))
+            self.store.seal(conn)
+            balance = self._balance_of(conn, proj["agent"])
+        return {"project_id": project_id, "agent": proj["agent"], "name": proj["name"],
+                "session": proj["session"], "tasks": len(ids), "entries": res["entries"],
+                "removed_net": res["removed_net"], "balance": balance}
 
     def wallet_del(self, agent: str) -> dict:
         """删除空钱包(雇主):清掉误报工留下的僵尸账户。
 
-        只允许删「余额为 0、没有流水、没有项目」的钱包 —— 带过钱或挂过项目的
-        钱包删掉会留下孤儿流水(audit 是按钱包遍历的,查不出),等于抹掉发薪
-        历史。要清有内容的账户先 project-del。
+        只允许删「余额为 0、没有流水、也没有任务/项目」的钱包 —— 带过钱的钱包
+        删掉会留下孤儿流水(audit 是按钱包遍历的,查不出),等于抹掉发薪历史。
+        要清有内容的账户先 task-del(删任务账户)或 project-del(删整条会话)。
         """
         with self.store.tx() as conn:
             w = conn.execute("SELECT * FROM wallets WHERE agent=?", (agent,)).fetchone()
@@ -380,9 +505,12 @@ class AImoney:
                     f"不能删 —— 先 entry-del 逐笔撤回,或改用 adjust")
             tasks = conn.execute(
                 "SELECT COUNT(*) AS c FROM tasks WHERE assignee=?", (agent,)).fetchone()["c"]
-            if tasks:
+            projects = conn.execute(
+                "SELECT COUNT(*) AS c FROM projects WHERE agent=?", (agent,)).fetchone()["c"]
+            if tasks or projects:
                 raise CoreError(
-                    f"钱包 {agent} 名下还有 {tasks} 个项目,先 project-del 再删钱包")
+                    f"钱包 {agent} 名下还有 {tasks} 个任务账户(挂在 {projects} 条项目下),"
+                    f"先 task-del / project-del 再删钱包")
             conn.execute("DELETE FROM wallets WHERE agent=?", (agent,))
             self.store.seal(conn)
         return {"agent": agent, "removed_balance": w["balance"]}
@@ -418,8 +546,8 @@ class AImoney:
         return {"task_id": task_id, "agent": agent, "self_grade": grade,
                 "entries": entries, "settled": entries > 0}
 
-    def project_detail(self, task_id: int) -> dict:
-        """项目账户详情:申报信息 + 净额 + 全部流水(给 AI/雇主查账)。"""
+    def task_detail(self, task_id: int) -> dict:
+        """任务账户详情:申报信息 + 净额 + 全部流水(给 AI/雇主查账)。"""
         task = self.task(task_id)
         if task is None:
             raise CoreError(f"任务 #{task_id} 不存在")
@@ -428,6 +556,32 @@ class AImoney:
             " WHERE task_id=? ORDER BY id DESC", (task_id,))]
         net = sum(e["amount"] for e in entries)
         return {"task": task, "net": net, "entries": entries}
+
+    # Compat alias: MCP clients / webui that still call project_detail with task_id.
+    # New project-level detail lives in project_detail(project_id); see webui routes.
+    def project_detail(self, task_id: int) -> dict:  # type: ignore[override]
+        """Deprecated: use task_detail. Kept so old MCP/webui clients don't break."""
+        return self.task_detail(task_id)
+
+    def get_project_detail(self, project_id: int) -> dict:
+        """项目级详情:项目元信息 + 名下任务列表 + 汇总统计(给雇主记账台用)。"""
+        proj = self.store.q1(
+            "SELECT * FROM projects WHERE id=?", (project_id,))
+        if proj is None:
+            raise CoreError(f"项目 #{project_id} 不存在")
+        tasks = [dict(r) for r in self.store.q(
+            "SELECT t.*, COALESCE(SUM(l.amount),0) AS net, COUNT(l.id) AS entries"
+            " FROM tasks t LEFT JOIN ledger l ON l.task_id=t.id"
+            " WHERE t.project_id=? GROUP BY t.id ORDER BY t.id DESC",
+            (project_id,))]
+        total_net = sum(t["net"] for t in tasks)
+        total_entries = sum(t["entries"] for t in tasks)
+        return {
+            "project": dict(proj),
+            "tasks": tasks,
+            "total_net": total_net,
+            "total_entries": total_entries,
+        }
 
     def adjust(self, agent: str, amount_fen: int, memo: str = "",
                actor: str = "employer") -> dict:
@@ -532,17 +686,20 @@ class AImoney:
             rows = self.store.q("SELECT * FROM tasks ORDER BY id DESC")
         return [dict(r) for r in rows]
 
-    # 项目分页大小:任务列表/记账台一页 10 个
+    # 任务账户分页大小:任务列表/记账台一页 10 个
     PER_PAGE = 10
 
-    def projects(self, page: int | None = 1) -> dict:
-        """项目账户分页列表:每个项目带净额(Σ流水)与笔数。
+    def task_accounts(self, page: int | None = 1) -> dict:
+        """任务账户分页列表(带净额/笔数/所属项目名与 session)。
 
         page=None 返回全部;page 从 1 起,每页 PER_PAGE 个,按 id 倒序。
         """
         rows = self.store.q(
-            "SELECT t.*, COALESCE(SUM(l.amount),0) AS net, COUNT(l.id) AS entries"
-            " FROM tasks t LEFT JOIN ledger l ON l.task_id=t.id"
+            "SELECT t.*, p.name AS project_name, p.session AS project_session,"
+            " COALESCE(SUM(l.amount),0) AS net, COUNT(l.id) AS entries"
+            " FROM tasks t"
+            " LEFT JOIN projects p ON p.id=t.project_id"
+            " LEFT JOIN ledger l ON l.task_id=t.id"
             " GROUP BY t.id ORDER BY t.id DESC")
         items = [dict(r) for r in rows]
         total = len(items)
@@ -554,6 +711,35 @@ class AImoney:
             page = max(1, page)
             view = items[(page - 1) * self.PER_PAGE: page * self.PER_PAGE]
         return {"tasks": view, "page": page, "pages": pages, "total": total}
+
+    # Compat alias: old code (CLI / webui) that still calls projects() gets task_accounts().
+    projects = task_accounts
+
+    def project_groups(self, agent: str | None = None) -> list[dict]:
+        """按项目(agent + session)汇总:每个项目的任务数、净收入、最后活动时刻。
+
+        agent=None → 所有 agent 的项目;指定 agent → 只返回该 agent 的。
+        按 updated_at 降序(最近有活的排前),同刻按 id 降序。
+        """
+        if agent:
+            rows = self.store.q(
+                "SELECT p.*, COUNT(DISTINCT t.id) AS task_count,"
+                " COALESCE(SUM(l.amount),0) AS net, COUNT(DISTINCT l.id) AS entries"
+                " FROM projects p"
+                " LEFT JOIN tasks t ON t.project_id = p.id"
+                " LEFT JOIN ledger l ON l.task_id = t.id"
+                " WHERE p.agent = ?"
+                " GROUP BY p.id ORDER BY p.updated_at DESC, p.id DESC",
+                (agent,))
+        else:
+            rows = self.store.q(
+                "SELECT p.*, COUNT(DISTINCT t.id) AS task_count,"
+                " COALESCE(SUM(l.amount),0) AS net, COUNT(DISTINCT l.id) AS entries"
+                " FROM projects p"
+                " LEFT JOIN tasks t ON t.project_id = p.id"
+                " LEFT JOIN ledger l ON l.task_id = t.id"
+                " GROUP BY p.id ORDER BY p.updated_at DESC, p.id DESC")
+        return [dict(r) for r in rows]
 
     def my_tasks(self, agent: str) -> list[dict]:
         rows = self.store.q(
@@ -739,6 +925,44 @@ class AImoney:
             "INSERT INTO wallets(agent, balance, total_earned, streak, created_at)"
             " VALUES(?, 0, 0, 0, ?) ON CONFLICT(agent) DO NOTHING",
             (agent, now()))
+
+    def _upsert_project(self, conn, agent: str, session=None, name=None) -> int:
+        """按 (agent, session) 归组:命中就更新,没有就新建。返回 project_id。
+
+        规则:
+        - session=None → 进该 agent 的「未归组」桶(session='');
+        - 命中已有项目:如果传了非空 name,用它覆盖旧名(让 AI 中途改准);
+          不传则保留旧名,只推 updated_at(有活进来就算一次更新)。
+        """
+        key = _norm_session(session) or UNFILED_SESSION
+        row = conn.execute(
+            "SELECT id FROM projects WHERE agent=? AND session=?",
+            (agent, key)).fetchone()
+        if row is None:
+            cur = conn.execute(
+                "INSERT INTO projects(agent, session, name, created_at, updated_at)"
+                " VALUES(?,?,?, ?, ?)",
+                (agent, key, _norm_project(name), now(), now()))
+            return cur.lastrowid
+        # 命中:新名非空才覆盖,空名只 bump 时间
+        new_name = _norm_project(name) if name else ""
+        if new_name:
+            conn.execute(
+                "UPDATE projects SET name=?, updated_at=? WHERE id=?",
+                (new_name, now(), row["id"]))
+        else:
+            conn.execute(
+                "UPDATE projects SET updated_at=? WHERE id=?",
+                (now(), row["id"]))
+        return row["id"]
+
+    def _project_name(self, conn, project_id) -> str:
+        """任务所属项目的显示名。未归组(桶项目没有名字)返回空串,工资条就不输出。"""
+        if not project_id:
+            return ""
+        row = conn.execute("SELECT name FROM projects WHERE id=?",
+                           (project_id,)).fetchone()
+        return row["name"] if row and row["name"] else ""
 
     def _snapshot(self, conn, agent: str) -> dict:
         """结算事务内取发钱后的快照,供工资条渲染(个人钱包视角)。"""

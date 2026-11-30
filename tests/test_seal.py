@@ -252,6 +252,47 @@ class LegacyDbTest(unittest.TestCase):
             detail = m.project_detail(t["id"])
             self.assertEqual(detail["entries"][0]["tags"], "未测试")
 
+    def test_legacy_db_backfills_unfiled_project(self):
+        """v0.4 迁移:老任务按 agent 归进「未归组」项目,老封条仍验得过。"""
+        seal_key = self.seal_like_the_old_build()
+        with patch.dict(os.environ, {"AIMONEY_LEDGER_KEY": seal_key}):
+            m = AImoney(self.db)
+            groups = m.project_groups()
+            self.assertEqual(len(groups), 1)
+            self.assertEqual(groups[0]["agent"], "coder")
+            self.assertEqual(groups[0]["session"], "")   # 未归组哨兵
+            self.assertEqual(groups[0]["task_count"], 1)
+            self.assertEqual(groups[0]["net"], 500)      # 汇总按流水算,不看钱包
+            self.assertEqual(m.task(1)["project_id"], groups[0]["id"])
+            self.assertTrue(m.store.verify_seal())
+            self.assertTrue(m.audit()["ok"])
+
+            # 升级后新会话单独成组,老任务不会被卷进去
+            t = m.start_work("coder", "升级后的活", 10000, session="ses-new")
+            self.assertNotEqual(t["project_id"], groups[0]["id"])
+            self.assertEqual(len(m.get_project_detail(t["project_id"])["tasks"]), 1)
+            self.assertTrue(m.audit()["ok"])
+
+            # 直接改 project_id 不破坏封条:分组是元数据,不在封条字段表里(有意如此,
+            # 否则老库的封条全部作废)。钱的链始终是 ledger → task_id。
+            conn = sqlite3.connect(self.db)
+            conn.execute("UPDATE tasks SET project_id=999 WHERE id=1")
+            conn.commit()
+            conn.close()
+            self.assertTrue(m.store.verify_seal())
+            self.assertTrue(m.audit()["ok"])
+
+            # 删掉老任务:余额扣回,封条重算后依然自洽。
+            # project_id 被改成了 999(不存在的行),所以这里不该顺手删掉真正的未归组桶。
+            r = m.delete_task(1)
+            self.assertEqual(r["removed_net"], 500)
+            self.assertEqual(r["balance"], 0)
+            self.assertEqual(r["project_pruned"], 0)
+            # 真正的未归组桶还在(它只是暂时空着,分组元数据不是钱)
+            self.assertIn(groups[0]["id"], {p["id"] for p in m.project_groups()})
+            self.assertTrue(m.store.verify_seal())
+            self.assertTrue(m.audit()["ok"])
+
     def test_legacy_db_tamper_still_detected(self):
         seal_key = self.seal_like_the_old_build()
         with patch.dict(os.environ, {"AIMONEY_LEDGER_KEY": seal_key}):

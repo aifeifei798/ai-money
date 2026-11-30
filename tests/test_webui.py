@@ -105,6 +105,10 @@ class WebuiTest(unittest.TestCase):
         self.assertIn("AI accounts".encode(), body)          # 左栏标题:只列 AI 账户
         self.assertIn(b'id="railAll"', body)                 # 聚合行
         self.assertIn(b'id="scopeAcct"', body)               # 单账户视图(默认 hidden)
+        self.assertIn(b'id="scopeProject"', body)            # 项目(会话分组)视图(默认 hidden)
+        self.assertIn(b'id="delTask"', body)                 # 任务视图里的危险操作
+        self.assertIn(b'id="delProjectGroup"', body)         # 项目视图里的整组删除
+        self.assertNotIn(b'id="delProject"', body)           # v0.3 旧名已消失
 
     def test_state_api_readonly(self):
         status, body = self.get("/api/state")
@@ -119,7 +123,7 @@ class WebuiTest(unittest.TestCase):
 
     def test_state_requires_key(self):
         """账本数据不再公开可读:无密钥/错密钥一律 401,静态壳页照常开放。"""
-        for path in ("/api/state", "/api/project/1"):
+        for path in ("/api/state", "/api/task/1", "/api/project/1"):
             status, body = self.get(path, key=None)
             self.assertEqual(status, 401, path)
             self.assertIn("雇主密钥", json.loads(body)["error"])
@@ -168,6 +172,71 @@ class WebuiTest(unittest.TestCase):
         m.start_work("coder-9", "另一个活", 10000)
         status, data = self.post("/api/settle", {"task_id": 2, "amount_fen": 0})
         self.assertEqual(status, 400)
+
+    def test_task_delete_endpoint_rolls_back_balance(self):
+        """删任务:余额扣回、流水与结算单一起清掉,空项目顺带删。"""
+        m = webui.Handler.m
+        t = m.start_work("del-bot", "要删的活", 10000, session="s-del", project="删掉组")
+        pid = t["project_id"]
+        self.post("/api/settle", {"task_id": t["id"], "amount_fen": 700})
+        self.assertEqual(m.wallet("del-bot")["balance"], 700)
+
+        status, r = self.post("/api/task/delete", {"task_id": t["id"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(r["removed_net"], 700)
+        self.assertEqual(r["project_pruned"], 1)
+        self.assertEqual(m.wallet("del-bot")["balance"], 0)
+        self.assertIsNone(m.task(t["id"]))
+        self.assertIsNone(m.store.q1("SELECT id FROM projects WHERE id=?", (pid,)))
+        self.assertTrue(m.audit()["ok"])
+
+    def test_project_delete_endpoint_cascades(self):
+        """删整条会话:名下任务全清、余额按 Σ流水回滚,别的会话不受影响。"""
+        m = webui.Handler.m
+        a = m.start_work("grp-del", "甲", 10000, session="s-c", project="整组删")
+        b = m.start_work("grp-del", "乙", 10000, session="s-c")
+        c = m.start_work("grp-del", "丙", 10000, session="s-d")
+        for task in (a, b, c):
+            self.post("/api/settle", {"task_id": task["id"], "amount_fen": 500})
+        self.assertEqual(m.wallet("grp-del")["balance"], 1500)
+
+        status, r = self.post("/api/project/delete", {"project_id": a["project_id"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(r["tasks"], 2)
+        self.assertEqual(r["entries"], 2)
+        self.assertEqual(r["removed_net"], 1000)
+        self.assertEqual(r["balance"], 500)
+        self.assertIsNone(m.task(a["id"]))
+        self.assertIsNone(m.task(b["id"]))
+        self.assertEqual(m.task_detail(c["id"])["net"], 500)
+
+        state = json.loads(self.get("/api/state")[1])
+        self.assertNotIn(a["project_id"], {p["id"] for p in state["projects"]})
+        self.assertIn(c["project_id"], {p["id"] for p in state["projects"]})
+        self.assertTrue(m.audit()["ok"])
+
+    def test_delete_endpoints_need_key_and_valid_fields(self):
+        """删除接口跟记账一样要密钥;缺字段或编号不存在都 400,绝不写库。"""
+        m = webui.Handler.m
+        t = m.start_work("gate-del", "门禁活", 10000, session="s-gate")
+        pid = t["project_id"]
+        for path, body in (("/api/task/delete", {"task_id": t["id"]}),
+                           ("/api/project/delete", {"project_id": pid})):
+            status, _ = self.post(path, body, key=None)
+            self.assertEqual(status, 401, path)
+            self.assertIsNotNone(m.task(t["id"]), path)
+            self.assertIsNotNone(m.store.q1("SELECT id FROM projects WHERE id=?",
+                                           (pid,)), path)
+
+        status, _ = self.post("/api/task/delete", {})
+        self.assertEqual(status, 400)
+        status, data = self.post("/api/task/delete", {"task_id": 99999})
+        self.assertEqual(status, 400)
+        self.assertIn("不存在", data["error"])
+        status, data = self.post("/api/project/delete", {"project_id": 99999})
+        self.assertEqual(status, 400)
+        self.assertIn("不存在", data["error"])
+        self.assertIsNotNone(m.task(t["id"]))
 
     def test_security_headers_present(self):
         """静态页与 API 都带安全头:CSP / 拒 iframe / 拒 MIME 嗅探。"""
@@ -220,7 +289,7 @@ class WebuiTest(unittest.TestCase):
                                "note": "不错", "tags": ["文档", "风格"]})
         self.assertEqual(status, 200)
         self.assertEqual(r["tags"], ["文档", "风格"])
-        detail = json.loads(self.get(f"/api/project/{t['id']}")[1])
+        detail = json.loads(self.get(f"/api/task/{t['id']}")[1])
         self.assertEqual(detail["entries"][0]["tags"], "文档,风格")
 
         # 不传 tags:保留
@@ -269,10 +338,11 @@ class WebuiTest(unittest.TestCase):
         self.assertTrue(data["cleared"])
 
     def test_state_shows_delivery(self):
-        """交活自述(submission/self_grade/submitted_at)进 state 与项目详情。"""
+        """交活自述(submission/self_grade/submitted_at)进 state 与任务详情。"""
         m = webui.Handler.m
-        t = m.start_work("report-bot", "交活看得到", 10000, category="功能")
-        detail_before = json.loads(self.get(f"/api/project/{t['id']}")[1])
+        t = m.start_work("report-bot", "交活看得到", 10000, category="功能",
+                         session="ses-webui", project="记账台改造")
+        detail_before = json.loads(self.get(f"/api/task/{t['id']}")[1])
         self.assertIsNone(detail_before["task"]["submitted_at"])
         self.assertEqual(detail_before["task"]["submission"], "")
 
@@ -282,9 +352,64 @@ class WebuiTest(unittest.TestCase):
         row = next(x for x in state["tasks"] if x["id"] == t["id"])
         self.assertEqual(row["self_grade"], "good")
         self.assertIsNotNone(row["submitted_at"])
-        detail = json.loads(self.get(f"/api/project/{t['id']}")[1])
+        detail = json.loads(self.get(f"/api/task/{t['id']}")[1])
         self.assertIn("webui.py", detail["task"]["deliverable"])
         self.assertTrue(m.audit()["ok"])
+
+    def test_state_and_project_routes_expose_hierarchy(self):
+        """state 带 projects 分组 + 任务的归属字段;项目详情按 project_id 查。"""
+        m = webui.Handler.m
+        t1 = m.start_work("grp-bot", "会话里第一件", 10000, session="ses-g",
+                          project="三级账户")
+        t2 = m.start_work("grp-bot", "会话里第二件", 10000, session="ses-g")
+        m.settle_task(t1["id"], 3000, note="第一笔")
+        m.settle_task(t2["id"], -1000, note="扣一点")
+
+        state = json.loads(self.get("/api/state")[1])
+        self.assertIn("projects", state)
+        row1 = next(x for x in state["tasks"] if x["id"] == t1["id"])
+        self.assertEqual(row1["project_session"], "ses-g")
+        self.assertEqual(row1["project_name"], "三级账户")
+        self.assertEqual(row1["project_id"], t1["project_id"])
+        self.assertEqual(row1["project_id"], t2["project_id"])
+
+        proj = next(p for p in state["projects"] if p["id"] == t1["project_id"])
+        self.assertEqual(proj["agent"], "grp-bot")
+        self.assertEqual(proj["task_count"], 2)
+        self.assertEqual(proj["net"], 2000)
+        self.assertEqual(proj["entries"], 2)
+
+        status, raw = self.get(f"/api/project/{t1['project_id']}")
+        self.assertEqual(status, 200)
+        data = json.loads(raw)
+        self.assertEqual(sorted(t["id"] for t in data["tasks"]),
+                         sorted([t1["id"], t2["id"]]))
+        self.assertEqual(data["total_net"], 2000)
+        self.assertEqual(data["total_entries"], 2)
+
+    def test_task_and_project_routes_require_key(self):
+        """新增的 GET 路由不豁免密钥;未知编号 404、格式错 400。"""
+        m = webui.Handler.m
+        t = m.start_work("gate-bot", "门禁", 10000, session="ses-k")
+        pid = t["project_id"]
+
+        for path in ("/api/state", "/api/task/1", "/api/project/1"):
+            status, _ = self.get(path, key=None)
+            self.assertEqual(status, 401, path)
+
+        status, raw = self.get("/api/task/abc")
+        self.assertEqual(status, 400)
+        self.assertIn("编号", json.loads(raw)["error"])
+        status, raw = self.get("/api/project/abc")
+        self.assertEqual(status, 400)
+        self.assertIn("编号", json.loads(raw)["error"])
+
+        status, raw = self.get("/api/task/9999")
+        self.assertEqual(status, 404)
+        self.assertIn("9999", json.loads(raw)["error"])
+        status, raw = self.get("/api/project/9999")
+        self.assertEqual(status, 404)
+        self.assertIn("9999", json.loads(raw)["error"])
 
 
 if __name__ == "__main__":

@@ -563,5 +563,190 @@ class HouseRulesTest(unittest.TestCase):
         self.assertEqual(len(self.m.set_house_rules(long)), 4000)
 
 
+class ProjectTest(unittest.TestCase):
+    """三级结构:钱包 → 项目(agent+session 分组)→ 任务(唯一持钱的账户)。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = AImoney(Path(self.tmp.name) / "t.db")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_same_session_one_project(self):
+        a = self.m.start_work("coder", "改 store", 10000, session="ses-1",
+                             project="三级账户结构")
+        b = self.m.start_work("coder", "改 webui", 10000, session="ses-1")
+        self.assertEqual(a["project_id"], b["project_id"])
+        p = self.m.get_project_detail(a["project_id"])
+        self.assertEqual(p["project"]["agent"], "coder")
+        self.assertEqual(p["project"]["session"], "ses-1")
+        self.assertEqual(p["project"]["name"], "三级账户结构")
+        self.assertEqual(sorted(t["id"] for t in p["tasks"]),
+                         sorted([a["id"], b["id"]]))
+
+        # 显式名可覆盖旧名;空名不动旧名
+        c = self.m.start_work("coder", "改 mcp", 10000, session="ses-1",
+                             project="改准一点的名字")
+        self.assertEqual(c["project_id"], a["project_id"])
+        self.assertEqual(self.m.get_project_detail(a["project_id"])["project"]["name"],
+                         "改准一点的名字")
+        d = self.m.start_work("coder", "再一件", 10000, session="ses-1")
+        self.assertEqual(self.m.get_project_detail(a["project_id"])["project"]["name"],
+                         "改准一点的名字")
+        # 新账户只是被归进同一个项目,钱没动过
+        self.assertEqual(self.m.task_detail(d["id"])["entries"], [])
+        self.assertEqual(self.m.wallet("coder")["balance"], 0)
+
+    def test_session_and_agent_isolate_projects(self):
+        a = self.m.start_work("coder", "活A", 10000, session="ses-1")
+        b = self.m.start_work("coder", "活B", 10000, session="ses-2")
+        c = self.m.start_work("tester", "活C", 10000, session="ses-1")
+        self.assertNotEqual(a["project_id"], b["project_id"])
+        self.assertNotEqual(a["project_id"], c["project_id"])  # 同 session 不同 agent 也不串
+
+    def test_unfiled_bucket_per_agent(self):
+        a = self.m.start_work("coder", "没传 session", 10000)
+        b = self.m.start_work("coder", "也没传", 10000)
+        c = self.m.start_work("tester", "另一个 agent", 10000)
+        self.assertEqual(a["project_id"], b["project_id"])
+        self.assertNotEqual(a["project_id"], c["project_id"])
+        p = self.m.get_project_detail(a["project_id"])
+        self.assertEqual(p["project"]["session"], "")  # 未归组哨兵
+        self.assertEqual(p["project"]["name"], "")
+        self.assertEqual(len(p["tasks"]), 2)
+
+    def test_project_groups_aggregates(self):
+        self.m.start_work("coder", "甲", 10000, session="s1", project="重构")
+        self.m.start_work("coder", "乙", 10000, session="s1")
+        self.m.start_work("coder", "丙", 10000, session="s2")
+        self.m.settle_task(1, 60000)
+        self.m.settle_task(2, -20000)
+        self.m.settle_task(3, 30000)
+
+        allp = self.m.project_groups()
+        by_id = {p["id"]: p for p in allp}
+        self.assertEqual(len(allp), 2)
+        self.assertEqual(by_id[1]["task_count"], 2)
+        self.assertEqual(by_id[1]["net"], 40000)
+        self.assertEqual(by_id[1]["entries"], 2)
+        self.assertEqual(by_id[2]["task_count"], 1)
+
+        # 按 agent 过滤,另一 agent 的桶不该出现
+        self.m.start_work("tester", "丁", 10000)
+        only = self.m.project_groups("coder")
+        self.assertEqual({p["id"] for p in only}, {1, 2})
+
+    def test_task_accounts_carry_project_fields(self):
+        t = self.m.start_work("coder", "带项目的活", 10000, session="s1",
+                             project="会话一")
+        self.m.settle_task(t["id"], 25000)
+        acc = self.m.task_accounts(page=None)["tasks"]
+        row = next(x for x in acc if x["id"] == t["id"])
+        self.assertEqual(row["project_name"], "会话一")
+        self.assertEqual(row["project_session"], "s1")
+        self.assertEqual(row["net"], 25000)
+        self.assertEqual(row["entries"], 1)
+
+    def test_get_project_detail_missing(self):
+        with self.assertRaises(CoreError):
+            self.m.get_project_detail(999)
+
+    def test_delete_task_prunes_empty_project(self):
+        a = self.m.start_work("coder", "唯一一件", 10000, session="s1", project="单件项目")
+        self.m.settle_task(a["id"], 40000)
+        self.assertEqual(self.m.wallet("coder")["balance"], 40000)
+
+        r = self.m.delete_task(a["id"])
+        self.assertEqual(r["removed_net"], 40000)
+        self.assertEqual(r["project_pruned"], 1)
+        self.assertEqual(self.m.wallet("coder")["balance"], 0)
+        self.assertIsNone(self.m.store.q1("SELECT id FROM projects WHERE id=?",
+                                         (a["project_id"],)))
+        self.assertEqual(self.m.project_groups(), [])
+        self.assertTrue(self.m.audit()["ok"])
+
+    def test_delete_task_keeps_project_with_other_tasks(self):
+        a = self.m.start_work("coder", "一件", 10000, session="s1", project="两件项目")
+        b = self.m.start_work("coder", "二件", 10000, session="s1")
+        self.m.settle_task(a["id"], 40000)
+        self.m.settle_task(b["id"], 10000)
+        r = self.m.delete_task(a["id"])
+        self.assertEqual(r["project_pruned"], 0)
+        self.assertEqual(self.m.wallet("coder")["balance"], 10000)
+        self.assertIsNotNone(self.m.store.q1("SELECT id FROM projects WHERE id=?",
+                                            (a["project_id"],)))
+        self.assertEqual(self.m.task_accounts(page=None)["total"], 1)
+        self.assertTrue(self.m.audit()["ok"])
+
+    def test_delete_project_cascades_and_rolls_back(self):
+        a = self.m.start_work("coder", "一件", 10000, session="s1", project="整组")
+        b = self.m.start_work("coder", "二件", 10000, session="s1")
+        c = self.m.start_work("coder", "另一会话", 10000, session="s2")
+        self.m.settle_task(a["id"], 50000)
+        self.m.settle_task(a["id"], -10000)   # 同一账户反复记 → 净 40000
+        self.m.settle_task(b["id"], 20000)
+        self.m.settle_task(c["id"], 30000)
+        self.assertEqual(self.m.wallet("coder")["balance"], 90000)
+        self.assertEqual(len(self.m.history("coder")), 4)
+        self.assertEqual(len(self.m.store.q("SELECT id FROM settlements")), 4)
+
+        r = self.m.delete_project(a["project_id"])
+        self.assertEqual(r["tasks"], 2)
+        self.assertEqual(r["entries"], 3)
+        self.assertEqual(r["removed_net"], 60000)
+        self.assertEqual(r["balance"], 30000)
+        # 另一会话与它的流水必须毫发无损
+        self.assertEqual(self.m.task_detail(c["id"])["net"], 30000)
+        self.assertEqual(len(self.m.store.q("SELECT id FROM settlements")), 1)
+        self.assertIsNone(self.m.store.q1("SELECT id FROM projects WHERE id=?",
+                                         (a["project_id"],)))
+        self.assertIsNone(self.m.task(a["id"]))
+        self.assertIsNone(self.m.task(b["id"]))
+        self.assertTrue(self.m.audit()["ok"])
+
+    def test_delete_project_unknown(self):
+        with self.assertRaises(CoreError) as cm:
+            self.m.delete_project(42)
+        self.assertIn("task-del", str(cm.exception))
+
+    def test_projects_alias_still_works(self):
+        """老调用方还在用 projects();它是 task_accounts 的类级别别名。"""
+        self.m.start_work("coder", "别名检查", 10000)
+        self.assertIs(self.m.projects.__func__, self.m.task_accounts.__func__)
+        self.assertEqual(self.m.projects(1)["total"], 1)
+
+    def test_legacy_db_gets_unfiled_projects_without_breaking_seal(self):
+        """老库(无 projects 表 / 无 project_id 列)升级后归进未归组桶,封条仍校验得过。"""
+        a = self.m.start_work("old-bot", "老任务一", 10000)
+        b = self.m.start_work("old-bot", "老任务二", 10000)
+        self.m.settle_task(a["id"], 30000)
+        self.m.settle_task(b["id"], -5000)
+        db = Path(self.tmp.name) / "t.db"
+        import sqlite3
+        conn = sqlite3.connect(db)
+        conn.execute("DROP INDEX IF EXISTS idx_tasks_project")
+        conn.execute("ALTER TABLE tasks DROP COLUMN project_id")
+        conn.execute("DROP TABLE projects")
+        conn.commit()
+        conn.close()
+
+        m2 = AImoney(db)  # 重新打开触发迁移
+        self.assertTrue(m2.audit()["ok"])   # 封条字段没动过,老封条依然对得上
+        t = m2.task(a["id"])
+        self.assertEqual(t["project_id"], b["project_id"])
+        p = m2.get_project_detail(t["project_id"])
+        self.assertEqual(p["project"]["agent"], "old-bot")
+        self.assertEqual(p["project"]["session"], "")
+        self.assertEqual(p["project"]["name"], "")
+        self.assertEqual(len(p["tasks"]), 2)
+        self.assertEqual(p["total_net"], 25000)
+        # 迁移后新活照常归组,不会把老任务卷进来
+        c = m2.start_work("old-bot", "新活", 10000, session="ses-new")
+        self.assertNotEqual(c["project_id"], t["project_id"])
+        self.assertEqual(len(m2.get_project_detail(c["project_id"])["tasks"]), 1)
+        self.assertTrue(m2.audit()["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,8 +8,9 @@
 
 ## 当前模型(改过三轮,勿回退)
 
+- **三层结构**:钱包(agent)→ **项目**(一次会话,按 `agent + session` 归组)→ **任务**(一件活)。钱只挂在任务上,没有 `settle_project`,别加回来
 - **干活即任务**:任务唯一来源是 AI 的 `start_work`(自己定价/分类);没有雇主挂任务、接单、交活、验收、打回——这些概念已删除,别加回来
-- **任务 = 项目账户**:可反复记账(先 +1200 再补 −200,净额 = Σ流水),账户不封账、状态不再流转;settle_task 不得加「已完结不能重复记账」之类的限制
+- **任务 = 任务账户**:可反复记账(先 +1200 再补 −200,净额 = Σ流水),账户不封账、状态不再流转;settle_task 不得加「已完结不能重复记账」之类的限制
 - **对话即核算**:雇主唯一资金动作 `settle_task(task_id, ±金额分)`,+ 连击+1、− 连击清零,任务记完即完结
 - **Google 职级**:L3-L10 职级表在 `core.py` 的 `LEVELS`(门槛/月薪带/单件价带都在这张表);`start_work` 申报价必须在该级价带内(月薪下限 1%~10%),超带拒绝;雇主记账不受价带限制
 - **美元记账**:金额一律整数美分,展示走 `money.py` 的 `fmt`(带 $ 与千分位),解析用 `parse_money`/`parse_signed`(记账必须显式带符号)
@@ -17,8 +18,8 @@
 ## 架构与边界
 
 ```
-store.py(SQLite 5 表:wallets/tasks/ledger/settlements/meta 封条 + BEGIN IMMEDIATE 事务 + 旧库迁移)
-  → core.py(业务:开工/记账/收益榜/调账/审计)
+store.py(SQLite 6 表:wallets/projects/tasks/ledger/settlements/meta 封条 + BEGIN IMMEDIATE 事务 + 旧库迁移)
+  → core.py(业务:开工/归组/记账/项目查询/收益榜/调账/审计)
       → cli.py          命令行(AI 侧 / 雇主侧,含 serve / mcp-serve 子命令)
       → mcp_server.py   零依赖 stdio MCP server(AI 工具)
       → mcp_http.py     Streamable HTTP 版 MCP(Bearer token 鉴权,给远程客户端用)
@@ -30,15 +31,17 @@ Dockerfile / docker-compose.yml / .github/workflows/docker.yml
               镜像(amd64/arm64/armv7,推 ghcr.io/aifeifei798/ai-money)+ webui:17788 + mcp:17790 成对部署
 ```
 
-- **防自发自付是硬边界**:AI 侧(cli/MCP)不允许出现任何资金操作;`settle/adjust/entry-edit/entry-del/project-del/wallet-del` 不许进 MCP 工具列表;每笔资金变动必挂 task_id + verdict(+/−) + reviewer;核算时往 `ledger` 追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水;每次流水变动后必须调 `store.seal(conn)` 重算账本封条(HMAC-SHA256,密钥在 `data/ledger.key`);`aimoney audit` 必须保持能查出篡改(从流水重算钱包 + 校验封条)
-- `wallet-del` 只删「余额 0、无流水、无项目」的钱包:`wallet()` 对不存在的 agent 会合成零钱包(查存在性要查表),留孤儿流水 audit 查不出,所以有内容的账户先 `project-del`
+- **防自发自付是硬边界**:AI 侧(cli/MCP)不允许出现任何资金操作;`settle/adjust/entry-edit/entry-del/task-del/project-del/wallet-del` 不许进 MCP 工具列表;每笔资金变动必挂 task_id + verdict(+/−) + reviewer;核算时往 `ledger` 追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水;每次流水变动后必须调 `store.seal(conn)` 重算账本封条(HMAC-SHA256,密钥在 `data/ledger.key`);`aimoney audit` 必须保持能查出篡改(从流水重算钱包 + 校验封条)
+- **项目是元数据,不是钱**:`projects(id, agent, session, name, created_at, updated_at)`,`UNIQUE (agent, session)`;分组键走 `_norm_session/_project_key`,没传 session 落进 `store.UNFILED_SESSION` 哨兵桶(显示为「未归组」/Unfiled work);`tasks.project_id` 不挂外键,级联删除在 core 里显式做(`_purge_tasks`)。`project_id`/`self_grade`/`tags` 刻意**不在** `LEDGER_SEAL_FIELDS` 里 —— 加了它们老库封条会全部作废
+- **删东西有两个口径**:`task-del <task_id>` 删单个任务(流水 + 结算单一起清,余额按净额扣回,名下没任务的项目顺带删,结果带 `project_pruned`);`project-del <project_id>` 删整条会话级联扣回。v0.3 的 `project-del`(其实是删账户)在 v0.4 改名成 `task-del`,升级时别搞混
+- `wallet-del` 只删「余额 0、无流水、无任务/项目」的钱包:`wallet()` 对不存在的 agent 会合成零钱包(查存在性要查表),留孤儿流水 audit 查不出,所以有内容的账户先 `task-del`/`project-del`
 - 循环导入曾踩过坑:`fmt`/`parse_money` 放 `money.py`,`CoreError` 放 `errors.py`,谁都不准反向 import
 - `mcp_server.py` 顶部有"直接以脚本运行"的 bootstrap(sys.path 兜底),测试用 `cwd=/` 验证过,别删
 
 ## 常用命令
 
 ```bash
-python3 -m unittest discover -s tests   # 78 个测试,改动后必须全绿
+python3 -m unittest discover -s tests   # 140 个测试,改动后必须全绿
 ./serve.sh start|stop|restart|status|logs   # 服务管理(本机),默认端口 17788
 ./serve.sh agents                       # 把 MCP 注册进 ZCode/OpenCode + systemd 服务
 python3 -m aimoney mcp-serve --port 17790 --token <T>   # Streamable HTTP 版 MCP
@@ -52,7 +55,8 @@ node ~/.agents/skills/design-forge/scripts/forge.mjs aimoney/www   # 改 www/ �
 - 起 `serve` 时不带 `AIMONEY_ADMIN_KEY` 会回退读 `data/admin.key`(不存在则随机生成一把);用错密钥访问会 401——这不是 bug,是防作弊机制
 - `data/serve.pid` 是"PID 端口"格式;`./serve.sh` 检测到 systemd 托管(`aimoney.service`,用户级)会自动转交 systemctl,别绕过它双开实例
 - 前端 `www/app.js` 用 DOM `textContent` 构建(防 XSS),所有颜色走 `www/forge-tokens.css` + `app.css :root` token,禁止字面色值/新字体;UI 改动过 design-forge Floor 红线
-- 结算单文本(`paystub.render_settlement`)生成后存库原样发放,渲染函数签名改动会影响历史记录展示
+- 结算单文本(`paystub.render_settlement`)生成后存库原样发放,渲染函数签名改动会影响历史记录展示;新增的 `project_name` 是可选参数,未归组时不输出那行
+- **v0.4 改名兼容层**:core 里 `projects = task_accounts`、`project_detail(task_id)` → `task_detail` 是别名(不是旧实现);MCP 只列 `task_detail`,旧名 `project_detail` 留在 `HANDLERS` 里但不进 `TOOLS`。CLI 的 `task-del`/`project-del` 语义不同,别为了兼容把 `project-del` 改回删单任务
 - `AIMONEY_DB` 环境变量覆盖库路径;测试全用临时目录,不要往 `data/aiwallet.db`(真实钱包)写测试数据
 - **CLI 的 `--db/--agent/--key` 必须是 `argparse.SUPPRESS` 默认**:subparser 会把「子命令前面写的值」用默认覆盖掉(`aimoney --db /tmp/x.db start …` 曾直接写进真实钱包)。兜底统一在 `cli.main()`;把默认改回 `None`/env 就会重新踩这个坑
 - **库是 WAL 模式**:判断测试有没有污染 `data/aiwallet.db` 别用 `md5sum`(主文件不随写变动),查表行数;`tests/test_cli.py` 的 tearDown 有护栏

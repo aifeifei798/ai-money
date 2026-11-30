@@ -30,6 +30,9 @@ LEDGER_SEAL_ENV = "AIMONEY_LEDGER_KEY"
 LEDGER_SEAL_FIELDS = ("id", "ts", "agent", "amount", "kind", "task_id",
                       "verdict", "reviewer", "memo")
 
+# 没传 session 的任务一律归进这个「未归组」桶(每 agent 一条,session='' 即该桶的哨兵值)。
+UNFILED_SESSION = ""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS wallets (
     agent        TEXT PRIMARY KEY,
@@ -38,6 +41,19 @@ CREATE TABLE IF NOT EXISTS wallets (
     streak       INTEGER NOT NULL DEFAULT 0,
     created_at   TEXT NOT NULL
 );
+
+-- 项目 = 一次会话/一条工作流(agent + session 键唯一)。钱**不**挂在这里,
+-- 仍只挂 tasks:项目只是分组与汇总,审计链保持「每笔钱指向一个具体任务」。
+CREATE TABLE IF NOT EXISTS projects (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent      TEXT NOT NULL,
+    session    TEXT NOT NULL DEFAULT '',
+    name       TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_key ON projects(agent, session);
+CREATE INDEX IF NOT EXISTS idx_projects_agent ON projects(agent);
 
 CREATE TABLE IF NOT EXISTS tasks (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -139,6 +155,33 @@ class Store:
             if "tags" not in lcols:
                 conn.execute(
                     "ALTER TABLE ledger ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+            # 旧库迁移:任务挂到项目下。没有 session 概念之前的老任务,按 agent
+            # 归进一个「未归组」项目(session='' 即该桶的哨兵值)。
+            if "project_id" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN project_id INTEGER")
+                agents = conn.execute(
+                    "SELECT DISTINCT assignee FROM tasks WHERE assignee IS NOT NULL"
+                    " AND assignee<>''").fetchall()
+                for a in agents:
+                    agent = a["assignee"]
+                    if conn.execute(
+                            "SELECT 1 FROM projects WHERE agent=? AND session=''",
+                            (agent,)).fetchone():
+                        continue
+                    first = conn.execute(
+                        "SELECT MIN(created_at) AS t FROM tasks WHERE assignee=?",
+                        (agent,)).fetchone()["t"] or now()
+                    conn.execute(
+                        "INSERT INTO projects(agent, session, name, created_at, updated_at)"
+                        " VALUES(?,?, '', ?,?)",
+                        (agent, UNFILED_SESSION, first, first))
+                    conn.execute(
+                        "UPDATE tasks SET project_id=("
+                        "SELECT id FROM projects WHERE agent=? AND session='')"
+                        " WHERE assignee=? AND project_id IS NULL",
+                        (agent, agent))
+            # project_id 不挂外键约束:删项目由 core 显式连带删任务,不留悬空引用
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id)")
             # 回填(幂等):同一任务下按写入顺序配对未关联的流水/结算单
             # —— 两者在同一事务里成对写入,顺序天然一致
             nulls = conn.execute(

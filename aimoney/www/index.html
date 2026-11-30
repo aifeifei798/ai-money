@@ -104,9 +104,35 @@
         </div>
         <div id="acctProjectRows" class="rows acct-projects" aria-live="polite"></div>
       </section>
+
+      <!-- 兜底:任务指向的项目行不存在(老库没迁移完 / 手工改过库)时列在这里 -->
+      <section class="section" id="acctStrayHead" hidden aria-labelledby="unfiledTitle">
+        <div class="section-head">
+          <h2 id="unfiledTitle" data-i18n="unfiledHead">Tasks with no project</h2>
+        </div>
+        <div id="acctStrayRows" class="rows acct-projects" aria-live="polite"></div>
+      </section>
     </div>
 
-    <!-- 单个项目账户:流水 + 记账表单 + 危险区 -->
+    <!-- 单个项目(一次会话的工作流):它名下的任务列表 -->
+    <div id="scopeProject" hidden>
+      <div id="projectHead"></div>
+
+      <section class="section" aria-labelledby="projectTasksTitle">
+        <div class="section-head">
+          <h2 id="projectTasksTitle" data-i18n="projectTasks">Tasks in this project</h2>
+          <span class="count" id="projectTaskCount"></span>
+        </div>
+        <div id="projectTaskRows" class="rows acct-projects" aria-live="polite"></div>
+      </section>
+
+      <div class="danger-zone">
+        <button id="delProjectGroup" class="btn btn-danger" type="button" data-i18n="delProjectGroup">Delete whole project</button>
+        <span class="count" data-i18n="delProjectGroupHint">deletes every task inside it; entries, pay stubs and balance roll back</span>
+      </div>
+    </div>
+
+    <!-- 单个任务账户:流水 + 记账表单 + 危险区 -->
     <div id="scopeOne" hidden>
       <div id="detailHead"></div>
 
@@ -147,8 +173,8 @@
       </form>
 
       <div class="danger-zone">
-        <button id="delProject" class="btn btn-danger" type="button" data-i18n="delProject">Delete project</button>
-        <span class="count" data-i18n="delHint">clears entries and pay stubs together, balance is rolled back</span>
+        <button id="delTask" class="btn btn-danger" type="button" data-i18n="delTask">Delete this task</button>
+        <span class="count" data-i18n="delTaskHint">clears this task's entries and pay stubs together, balance is rolled back</span>
       </div>
     </div>
 
@@ -158,7 +184,7 @@
 <footer>
   <div class="wrap">
     <p id="auditLine"></p>
-    <p data-i18n="footerNote">The key lives on the employer side only (this page and the CLI); AI environments never get AIMONEY_ADMIN_KEY, so the AI side has no way to mint money — but it can always inspect its own accounts via project_detail. Run <code>aimoney audit</code> regularly to verify the books.</p>
+    <p data-i18n="footerNote">The key lives on the employer side only (this page and the CLI); AI environments never get AIMONEY_ADMIN_KEY, so the AI side has no way to mint money — but it can always inspect its own accounts via task_detail. Run <code>aimoney audit</code> regularly to verify the books.</p>
   </div>
 </footer>
 

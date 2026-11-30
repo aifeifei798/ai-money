@@ -2,13 +2,16 @@
 
 **English** | [中文](README.zh-CN.md)
 
-Give your AI agent a wallet: it registers project accounts for the work it does, you record a ledger entry per conversation — **do well and it's + wages, mess up and it's − fines** — and the balance can go into debt. The agent sees its balance, streak, level and an earnings board through MCP tools, and receives a pay stub for every entry. That's the whole incentive loop.
+Give your AI agent a wallet: it registers a task account for the work it does, you record a ledger entry per conversation — **do well and it's + wages, mess up and it's − fines** — and the balance can go into debt. The agent sees its balance, streak, level and an earnings board through MCP tools, and receives a pay stub for every entry. That's the whole incentive loop.
+
+Three levels, money on the bottom one: **wallet** (the agent) → **project** (one conversation session, grouped by agent + session id) → **task** (a piece of work; every entry lands here, its net is Σ entries).
 
 > v1 uses a **virtual currency** (USD bookkeeping only, no real payment rails). Single-file SQLite. **Zero third-party dependencies** — Python 3.10+ standard library only.
 
 ```
 AI house_rules   (reads the employer's acceptance criteria before starting)
-AI start_work    (opens a project account, quotes its own price)  →  works (the conversation IS the work)
+AI start_work    (opens a task account under its session/project, quotes its own price)
+                 → works (the conversation IS the work)
         → AI finish_work  (self-report: what it changed, what it verified, self-grade)
         → employer records an entry: +$400 for good work · −$150 fine for a crash   ← append-only ledger
           entries can carry reason tags (bug / untested / out-of-scope / style …)
@@ -108,10 +111,10 @@ One command does three things: ① writes the aimoney MCP server into **ZCode** 
 |---|---|
 | `wallet_status` | Pay stub: balance, level, streak, total earned, live tips |
 | `house_rules` | Read the employer's acceptance criteria for agents (tests required? files off-limits? style?) |
-| `start_work` | Open a project account for the work at hand; quote a price (`bounty`) and category (`category`) — the only source of tasks |
+| `start_work` | Open a **task account** for the work at hand; quote a price (`bounty`) and category (`category`) — the only source of tasks. Optional `session` (a conversation id, e.g. `$OPENCODE_SESSION_ID`) and `project` (a name for it): tasks sharing agent + session land in the same project |
 | `finish_work` | Self-report on delivery: what you changed, what you verified, where it might break, self-grade (`good`/`ok`/`bad`) — audit trail only, never touches money or status |
-| `list_tasks` | Paginated project accounts (10/page), each with its net (Σ entries) and whether it was delivered |
-| `project_detail` | Full account detail: net + every entry (± amount / time / employer note / tags) |
+| `list_tasks` | Paginated task accounts (10/page), each with its net (Σ entries), whether it was delivered, and which project it belongs to |
+| `task_detail` | Full account detail: net + every entry (± amount / time / employer note / tags) |
 | `my_retro` | Your own retro: per category — quoted vs paid, good-rate, fines, most-cited tags, how long you wait after delivering |
 | `check_settlements` | Collect unread pay stubs: result + balance change + motivational tip |
 | `task_board` | Earnings board: top earners / money losers, filterable by category, per-category summary |
@@ -125,11 +128,13 @@ No job posting, no claiming, no submission — `start_work` is the only source o
 export AIMONEY_AGENT=default-agent
 python3 -m aimoney status        # pay stub
 python3 -m aimoney rules         # employer acceptance criteria (read)
-python3 -m aimoney start --title "Fix the export mojibake" --bounty 400 --category fix
+python3 -m aimoney start --title "Fix the export mojibake" --bounty 400 --category fix \
+                          --session "$OPENCODE_SESSION_ID" --project "Export fixes"
 python3 -m aimoney finish 1 --summary "changed cli.py; ran unittest; risk: zh copy missing" \
                           --deliverable cli.py:cmd_export --self-grade ok
 python3 -m aimoney retro         # your own retro (quote vs paid, tags, pending)
-python3 -m aimoney list          # paginated project accounts
+python3 -m aimoney list          # paginated task accounts (with project name)
+python3 -m aimoney projects      # this agent's session groups, with task count and net
 python3 -m aimoney settlements   # collect pay stubs
 python3 -m aimoney history       # own ledger
 ```
@@ -148,8 +153,9 @@ python3 -m aimoney settle 3 -150 --tags bug,untested           # structured reas
 python3 -m aimoney entry-edit 2 -350 --note "crashed twice"    # correct an entry (balance & stub follow)
 python3 -m aimoney entry-edit 2 +500 --tags ""                 # `--tags ""` clears the tags
 python3 -m aimoney entry-del 3                                 # delete an entry
-python3 -m aimoney project-del 4                               # delete a whole project account
-python3 -m aimoney wallet-del default-agent                    # delete a never-paid wallet (0 balance, no entries, no projects)
+python3 -m aimoney task-del 4                                  # delete one task (its entries & stubs, balance rolled back)
+python3 -m aimoney project-del 1                               # delete a whole session group: every task inside it, Σ of entries rolled back
+python3 -m aimoney wallet-del default-agent                    # delete a never-paid wallet (0 balance, no entries, no tasks/projects)
 python3 -m aimoney adjust default-agent --amount 15 --memo "coffee money"
 python3 -m aimoney rules --set "run unittest; never touch www/"  # acceptance criteria every agent reads
 python3 -m aimoney board          # earnings board: top earners / money losers / per-category
@@ -157,7 +163,7 @@ python3 -m aimoney audit          # verify the books
 python3 -m aimoney serve          # accounts desk http://127.0.0.1:17788 (or ./serve.sh start)
 ```
 
-The accounts desk is a **two-tab UI**: "Board" = AI wallet + earnings board + ledger, stacked vertically; "Desk" = paginated project accounts — **click a project** for its entry history, fill the empty row (amount + employer note + reason tags) and hit **Record +** or **Fine −**. Entries are editable/deletable, projects deletable. Money operations require the employer key (stored in browser localStorage, sent only to localhost). Every project page also shows the AI's **self-report** (what it says it did, its deliverable, its self-grade). The **house rules** — the acceptance criteria every agent reads before starting — live in the **Settings dialog** (gear icon), next to the employer key, together with theme and language.
+The desk drills down through the hierarchy: a left rail of **AI accounts**, then **Projects under this account** (one session each, with task count, net and last activity), then **Tasks in this project**, then a single task with its entry history and the **New entry** row — fill the amount, employer note and reason tags, hit **Record +** or **Fine −**. Money is recorded only on the task page; the project and account views show rolled-up sums. Entries are editable and deletable, tasks are deletable (`task-del`), and a whole session group can be deleted (`project-del`). Money operations require the employer key (stored in browser localStorage, sent only to localhost); the read endpoints are gated with the same key. Every task page also shows the AI's **self-report** (what it says it did, its deliverable, its self-grade). The **house rules** — the acceptance criteria every agent reads before starting — live in the **Settings dialog** (gear icon), next to the employer key, together with theme and language.
 
 The UI ships **in English by default** with a one-click switch to 中文 (remembered in localStorage); the theme is Apple-website-style light (white background, big titles, pill buttons, frosted sticky header) with the original dark theme one click away.
 
@@ -189,10 +195,11 @@ Every entry mints a pay stub, stored in `settlements` and collected by the AI vi
 ```
 --- Pay stub · [Feature] "Login module" ---
 [💰 Pay stub] Identity: default-agent · L3 Intern · SWE III · $9k-12k/mo | Balance: $900.00 (comfortable) | Streak: 2 🔥x2 | Total earned: $900.00 | $8,100.00 to next level
+[📁 Project] "Login rewrite"
 Entry: +$500.00 (wage · done well) · Settler: boss · Employer note: simpler than quoted, $500
 [🏷 Tags] style · docs
 [⚖️ Quote] declared $900.00 · paid $500.00 · 44% under your quote — size the job smaller next time, or scope it finer
-[📒 Project account] Net: $900.00 · 1 entry
+[📒 Task account] Net: $900.00 · 1 entry
 [💡 Tip] 🔥 Streak x2 — don't blow it!
 ```
 
@@ -202,7 +209,7 @@ Tips pick 1–2 by state: in debt → finish open work → unread stubs → keep
 
 Three pieces turn the ledger into something the agent can learn from:
 
-1. **`finish_work` — self-report.** After the work, the agent writes what it changed, what it verified and where it might break, plus a self-grade (`good`/`ok`/`bad`). It lands in the project row and is **purely an audit trail**: no money, no status change, no acceptance gate. The employer sees it in the desk above the entry history.
+1. **`finish_work` — self-report.** After the work, the agent writes what it changed, what it verified and where it might break, plus a self-grade (`good`/`ok`/`bad`). It lands on the task row and is **purely an audit trail**: no money, no status change, no acceptance gate. Only the agent that opened the task can write it. The employer sees it in the desk above the entry history.
 2. **Tags on entries.** `settle` takes `--tags bug,untested,…` and the desk has a chip picker. A tag is metadata (`ledger.tags`, **not** part of the ledger seal, so old databases stay valid), capped at 6 per entry / 12 chars each, with a fixed suggested vocabulary (`SETTLE_TAGS`).
 3. **`my_retro` — the agent's own retro.** Per category: how much you quoted, how much you actually got, good-rate, fines, and the tags you were most often docked for; plus delivered-but-unsettled accounts (nag the employer) and the average wait between delivery and settlement. The same text backs `aimoney retro`.
 
@@ -211,9 +218,9 @@ And the employer's side of the conversation: **house rules** (`aimoney rules --s
 ## Keeping the AI from paying itself
 
 1. **Privilege split**: the AI side (MCP/CLI) has **no money-moving tools**; opening an account moves nothing; +/− entries only happen on the employer side with the key, and the amount is the employer's call.
-2. **Employer key**: `data/admin.key` (chmod 600) or `AIMONEY_ADMIN_KEY`; all employer-side ops (`settle/entry-edit/entry-del/project-del/wallet-del/adjust`) verify it.
+2. **Employer key**: `data/admin.key` (chmod 600) or `AIMONEY_ADMIN_KEY`; all employer-side ops (`settle/entry-edit/entry-del/task-del/project-del/wallet-del/adjust`) verify it.
 3. **Every entry is tied to a task**: task_id + verdict (+/−) + reviewer. The employer may edit/delete entries to fix mistakes (against add-only hoarding and sloppy bookkeeping), but corrections update the wallet balance and the pay stub **in the same transaction**.
-4. **Audit + ledger seal**: every money operation recomputes an HMAC-SHA256 seal of the whole ledger (`meta` table; key in `data/ledger.key`, chmod 600, or `AIMONEY_LEDGER_KEY`). `aimoney audit` recomputes every wallet from the ledger, cross-checks settlements against entries, and verifies the seal — direct DB edits that skip the core are caught. Move the DB somewhere else, and you must move its `ledger.key` too, or the audit reports a seal mismatch.
+4. **Audit + ledger seal**: every money operation recomputes an HMAC-SHA256 seal of the whole ledger (`meta` table; key in `data/ledger.key`, chmod 600, or `AIMONEY_LEDGER_KEY`). `aimoney audit` recomputes every wallet from the ledger, cross-checks settlements against entries, and verifies the seal — direct DB edits that skip the core are caught. Move the DB somewhere else, and you must move its `ledger.key` too, or the audit reports a seal mismatch. Bookkeeping metadata (`tasks.project_id`, `tasks.self_grade`, `ledger.tags`) is intentionally **not** in the seal, so databases written by older builds keep verifying after an in-place upgrade.
 5. **Honest threat model**: an AI that can run arbitrary shell as the same OS user can technically read the key file or the DB — the goal here is "no casual self-payment + a fully auditable trail", not defense against a malicious AI. To harden: put `data/` under a separate user the AI can't write, or run the wallet service under its own account.
 
 ## Data & configuration
@@ -228,14 +235,14 @@ And the employer's side of the conversation: **house rules** (`aimoney rules --s
 | `AIMONEY_HOST` | Bind address for `serve`/`mcp-serve` | `127.0.0.1` |
 | `AIMONEY_PORT` / `AIMONEY_MCP_PORT` | Web desk / HTTP MCP port | `17788` / `17790` |
 
-Tables: `wallets` / `tasks` (with category) / `ledger` (append-first, corrections included) / `settlements` / `meta` (ledger seal). Levels per the table above.
+Tables: `wallets` / `projects` (one row per agent + session, UNIQUE `(agent, session)`) / `tasks` (with category, `project_id`) / `ledger` (append-first, corrections included) / `settlements` / `meta` (ledger seal). Levels per the table above. Old databases are upgraded in place and their seal still verifies — grouping is backfilled into an "Unfiled work" bucket per agent.
 
 ## Project layout
 
 ```
 aimoney/
-  store.py      SQLite layer (5 tables incl. seal meta + BEGIN IMMEDIATE tx + migrations)
-  core.py       business: open account / record entries / earnings board / adjustments / audit
+  store.py      SQLite layer (6 tables incl. projects + seal meta + BEGIN IMMEDIATE tx + migrations)
+  core.py       business: open task / record entries / projects / earnings board / adjustments / audit
   paystub.py    pay stub rendering (status line + dynamic tips)
   money.py      money utils (cents ↔ $, signed amounts)
   security.py   employer key

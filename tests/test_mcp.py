@@ -93,6 +93,12 @@ class McpSmokeTest(unittest.TestCase):
                     pass
             proc.wait(timeout=5)
 
+    def tools(self):
+        """当前工具清单里的名字(HANDLERS 里的兼容别名不会出现在这里)。"""
+        self.send({"jsonrpc": "2.0", "id": 77, "method": "tools/list"})
+        resp = self.recv()
+        return {t["name"] for t in resp["result"]["tools"]}
+
     def test_initialize_and_tools(self):
         self.send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
                    "params": {"protocolVersion": "2025-06-18",
@@ -168,7 +174,7 @@ class McpSmokeTest(unittest.TestCase):
         self.assertEqual(t["status"], "claimed")   # 状态没有流转
         self.assertIsNotNone(t["submitted_at"])
 
-        text, _ = self.call_tool("project_detail", {"task_id": tid})
+        text, _ = self.call_tool("task_detail", {"task_id": tid})
         self.assertIn("交活留痕", text)
         self.assertIn("跑了测试", text)
 
@@ -234,7 +240,7 @@ class McpSmokeTest(unittest.TestCase):
 
         text, err = self.call_tool("list_tasks")
         self.assertFalse(err)
-        self.assertIn("项目账户", text)
+        self.assertIn("任务账户", text)
         self.assertIn("写登录模块", text)
 
         # 开工不动钱 —— 记账权只在雇主手里(交活留痕同样不动钱,见下个用例)
@@ -259,7 +265,7 @@ class McpSmokeTest(unittest.TestCase):
         self.assertFalse(err)
         self.assertIn("净额 +$10.00", text)   # 项目账户带净额
 
-        text, err = self.call_tool("project_detail", {"task_id": 1})
+        text, err = self.call_tool("task_detail", {"task_id": 1})
         self.assertFalse(err)
         self.assertIn("写登录模块", text)
         self.assertIn("净额: $10.00", text)
@@ -269,6 +275,48 @@ class McpSmokeTest(unittest.TestCase):
         self.assertFalse(err)
         self.assertIn("$10.00", text)
         self.assertNotIn("排名", text)
+
+    def test_session_grouping_and_compat_alias(self):
+        """同 session 的活聚进同一个项目;不同 session/agent 不串;旧名仍可调用。"""
+        from aimoney.core import AImoney
+        m = AImoney(self.db)
+
+        text, err = self.call_tool("start_work",
+                                   {"title": "三级账户结构改造", "bounty": "300",
+                                    "session": "ses-42", "project": "三级账户结构改造"})
+        self.assertFalse(err, text)
+        self.assertIn("归入项目", text)
+        self.assertIn("三级账户结构改造", text)
+        id_a = int(text.split("#")[1].split()[0])
+
+        text, _ = self.call_tool("start_work",
+                                 {"title": "同会话的第二件活", "bounty": "200",
+                                  "session": "ses-42"})
+        id_b = int(text.split("#")[1].split()[0])
+        self.assertIn("归入项目", text)
+
+        pid = m.task(id_a)["project_id"]
+        self.assertEqual(m.task(id_b)["project_id"], pid)
+        p = m.get_project_detail(pid)
+        self.assertEqual(p["project"]["agent"], "coder-1")
+        self.assertEqual(p["project"]["session"], "ses-42")
+        self.assertEqual(sorted(t["id"] for t in p["tasks"]), sorted([id_a, id_b]))
+
+        # 换了 session 就是另一个项目,不会混进上面那条
+        text, _ = self.call_tool("start_work", {"title": "另一个会话",
+                                                "bounty": "150", "session": "ses-99"})
+        id_c = int(text.split("#")[1].split()[0])
+        self.assertNotEqual(m.task(id_c)["project_id"], pid)
+
+        text, err = self.call_tool("list_tasks")
+        self.assertFalse(err)
+        self.assertIn("三级账户结构改造", text)
+
+        # 兼容入口:旧客户端还在调 project_detail,能答但不进工具清单
+        self.assertNotIn("project_detail", self.tools())
+        text, err = self.call_tool("project_detail", {"task_id": id_a})
+        self.assertFalse(err, text)
+        self.assertIn("三级账户结构改造", text)
 
     def test_unknown_tool_and_business_error(self):
         self.send({"jsonrpc": "2.0", "id": 1, "method": "tools/call",

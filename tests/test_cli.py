@@ -121,14 +121,111 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(AImoney(self.db).wallet("bot")["balance"], 10000)
 
+    # ---------- 项目(会话分组)与删除 ----------
+
+    def test_start_with_session_groups_into_one_project(self):
+        run(["--db", str(self.db), "start", "--agent", "bot", "--title", "第一件",
+             "--bounty", "100", "--session", "ses-7", "--project", "三级账户结构"])
+        out, _ = run(["--db", str(self.db), "start", "--agent", "bot", "--title", "第二件",
+                     "--bounty", "100", "--session", "ses-7"])
+        self.assertIn("归入项目 #1", out)          # 同 agent + 同 session 复用同一条
+        out, _ = run(["--db", str(self.db), "start", "--agent", "bot", "--title", "别的会话",
+                     "--bounty", "100", "--session", "ses-8"])
+        self.assertIn("归入项目 #2", out)
+
+        out, _ = run(["--db", str(self.db), "projects"])
+        self.assertIn("三级账户结构", out)
+        self.assertIn("2 个任务", out)             # 会话一的计数
+        self.assertIn("共 2 条项目", out)
+
+    def test_start_without_session_falls_into_unfiled(self):
+        """没传 session 不报错:同 agent 的散活都落进同一个「未归组」桶。"""
+        a = run(["--db", str(self.db), "start", "--agent", "solo",
+                 "--title", "没传 session", "--bounty", "100"])[0]
+        self.assertNotIn("归入项目", a)   # 没显式归组就不多打一行提示
+        run(["--db", str(self.db), "start", "--agent", "solo",
+             "--title", "也没传", "--bounty", "100"])
+        m = AImoney(self.db)
+        tasks = m.task_accounts(page=None)["tasks"]
+        self.assertEqual(len(tasks), 2)
+        self.assertEqual({t["project_id"] for t in tasks}, {1})
+        self.assertEqual(m.get_project_detail(1)["project"]["session"], "")
+
+        out, _ = run(["--db", str(self.db), "projects"])
+        self.assertIn("未归组", out)
+        self.assertIn("2 个任务", out)
+
+    def test_projects_requires_no_key_but_lists_grouping(self):
+        """读接口不门控:没密钥也能看项目列表(它不动钱)。"""
+        saved = os.environ.pop("AIMONEY_ADMIN_KEY", None)
+        try:
+            run(["--db", str(self.db), "start", "--agent", "bot",
+                 "--title", "看看", "--bounty", "100", "--session", "s1"])
+            out, code = run(["--db", str(self.db), "projects"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("共 1 条项目", out)
+        finally:
+            if saved is not None:
+                os.environ["AIMONEY_ADMIN_KEY"] = saved
+
+    def test_task_del_deletes_task_and_prunes_empty_project(self):
+        run(["--db", str(self.db), "start", "--agent", "bot", "--title", "要删的活",
+             "--bounty", "100", "--session", "s1", "--project", "单件组"])
+        run(["--key", KEY, "--db", str(self.db), "settle", "1", "+50"])
+
+        out, _ = run(["--key", KEY, "--db", str(self.db), "task-del", "1"])
+        self.assertIn("已删除", out)
+        self.assertIn("空项目已一并删除", out)
+        m = AImoney(self.db)
+        self.assertEqual(m.wallet("bot")["balance"], 0)
+        self.assertEqual(m.project_groups(), [])
+        self.assertTrue(m.audit()["ok"])
+
+    def test_project_del_cascades_all_tasks_and_rolls_back(self):
+        run(["--db", str(self.db), "start", "--agent", "bot", "--title", "甲",
+             "--bounty", "100", "--session", "s1", "--project", "整组删"])
+        run(["--db", str(self.db), "start", "--agent", "bot", "--title", "乙",
+             "--bounty", "100", "--session", "s1"])
+        run(["--db", str(self.db), "start", "--agent", "bot", "--title", "丙",
+             "--bounty", "100", "--session", "s2"])
+        run(["--key", KEY, "--db", str(self.db), "settle", "1", "+40"])
+        run(["--key", KEY, "--db", str(self.db), "settle", "2", "+20"])
+        run(["--key", KEY, "--db", str(self.db), "settle", "3", "+10"])
+
+        out, _ = run(["--key", KEY, "--db", str(self.db), "project-del", "1"])
+        self.assertIn("2 个任务", out)
+        self.assertIn("$60.00", out)          # 净扣回
+        m = AImoney(self.db)
+        self.assertEqual(m.wallet("bot")["balance"], 1000)   # 只剩会话二那笔 +$10.00
+        self.assertEqual([t["id"] for t in m.task_accounts(page=None)["tasks"]], [3])
+        self.assertTrue(m.audit()["ok"])
+
+    def test_del_commands_need_key_and_reject_unknown_ids(self):
+        run(["--db", str(self.db), "start", "--agent", "bot", "--title", "留着",
+             "--bounty", "100", "--session", "s1"])
+        for argv in (["task-del", "1"], ["project-del", "1"]):
+            os.environ["AIMONEY_ADMIN_KEY"] = ""
+            out, code = run(["--db", str(self.db)] + argv)
+            self.assertEqual(code, 2, out)
+            self.assertIn("缺少雇主密钥", out)
+            os.environ["AIMONEY_ADMIN_KEY"] = KEY
+
+        out, _ = run(["--key", KEY, "--db", str(self.db), "task-del", "4242"])
+        self.assertIn("不存在", out)
+        out, _ = run(["--key", KEY, "--db", str(self.db), "project-del", "4242"])
+        self.assertIn("不存在", out)
+        self.assertIn("task-del", out)        # 提示:整组删用 project-del,单个用 task-del
+        m = AImoney(self.db)
+        self.assertEqual(len(m.task_accounts(page=None)["tasks"]), 1)
+
     # ---------- wallet-del ----------
 
     def test_wallet_del_removes_zombie_wallet(self):
         out, _ = run(["--db", str(self.db), "start",
                       "--title", "僵尸账户", "--bounty", "100"])
         self.assertIn("已开工", out)
-        out, _ = run(["--key", KEY, "--db", str(self.db), "project-del", "1"])
-        self.assertIn("已删除", out)                       # 项目没了,钱包还在
+        out, _ = run(["--key", KEY, "--db", str(self.db), "task-del", "1"])
+        self.assertIn("已删除", out)                       # 任务与空项目没了,钱包还在
         self.assertIsNotNone(AImoney(self.db).wallet("default-agent"))
 
         out, _ = run(["--key", KEY, "--db", str(self.db), "wallet-del", "default-agent"])

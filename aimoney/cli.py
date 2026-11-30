@@ -1,10 +1,11 @@
 """命令行入口:agent 侧(无密钥)与雇主侧(需密钥)分开。
 
     # agent 侧(无密钥)
-    aimoney start / status / list / finish / retro / rules / settlements / history / board
+    aimoney start / status / list / projects / finish / retro / rules / settlements / history / board
 
     # 雇主侧(资金操作,必须持密钥)
-    aimoney settle / entry-edit / entry-del / project-del / wallet-del / adjust / audit / serve
+    aimoney settle / entry-edit / entry-del / task-del / project-del / wallet-del / adjust / audit / serve
+    # task-del = 删单个任务账户;project-del = 删整条会话(级联 + 按净额扣回)
     # 例外:rules 读不需要密钥,只有 --set 写要
 """
 from __future__ import annotations
@@ -14,7 +15,7 @@ import json
 import os
 import sys
 
-from . import paystub, security
+from . import __version__, paystub, security
 from .core import (AImoney, CATEGORIES, SELF_GRADE_LABELS, SETTLE_TAGS,
                    CoreError)
 from .money import fmt, parse_money, parse_signed
@@ -63,31 +64,57 @@ def cmd_status(a):
 
 
 def cmd_list(a):
-    """项目账户分页列表:每个项目 = 一个账户,净额 = Σ流水。"""
+    """任务账户分页列表:账户 = 一个任务,净额 = Σ流水。"""
     m = AImoney(a.db)
-    p = m.projects(a.page)
+    p = m.task_accounts(a.page)
     if not p["tasks"]:
-        print("还没有项目账户,先 start_work 开工登记")
+        print("还没有任务账户,先 aimoney start 开工登记")
         return
-    print(f"项目账户 · 第 {p['page']}/{p['pages']} 页 · 共 {p['total']} 个"
+    print(f"任务账户 · 第 {p['page']}/{p['pages']} 页 · 共 {p['total']} 个"
           + ("(下一页: --page %d)" % (p["page"] + 1) if p["page"] < p["pages"] else ""))
     for t in p["tasks"]:
         net = t["net"]
         sign = "+" if net >= 0 else ""
         status = STATUS_LABELS.get(t["status"], t["status"])
+        proj = t.get("project_name") or ""
         line = (f"#{t['id']} [{t['category']}]「{t['title']}」"
-                f" 净额 {sign}{fmt(net)} · {t['entries']} 笔流水 · {status}")
+                f" 净额 {sign}{fmt(net)} · {t['entries']} 笔 · {status}")
+        if proj:
+            line += f" · 项目「{proj}」"
         if t.get("submitted_at"):
             line += " · 已交活"
         print(line)
+
+
+def cmd_projects(a):
+    """项目(会话)分组列表:每行带任务数/净收入/最后活动时刻。"""
+    m = AImoney(a.db)
+    groups = m.project_groups(agent=a.agent)
+    if not groups:
+        print("还没有项目:开工时传 --session/--project 即可归组")
+        return
+    print(f"共 {len(groups)} 条项目(按最近活动排序)")
+    for g in groups:
+        # 没起名但有 session 叫「未命名」;没 session 的桶叫「未归组」(散活集合)
+        name = g["name"] or ("未命名" if g["session"] else "未归组")
+        sess = g["session"] or "(未归组)"
+        sign = "+" if g["net"] >= 0 else ""
+        print(f"#{g['id']}「{name}」agent={g['agent']} "
+              f"session={sess} · {g['task_count']} 个任务 "
+              f"· 净 {sign}{fmt(g['net'])} · {g['entries']} 笔 · {g['updated_at']}")
 
 
 def cmd_start(a):
     """agent 开工登记:干活即任务,不需要雇主挂出。"""
     m = AImoney(a.db)
     t = m.start_work(_agent(a), a.title, parse_money(a.bounty),
-                     parse_money(a.penalty or "0"), a.desc or "", a.category)
+                     parse_money(a.penalty or "0"), a.desc or "", a.category,
+                     session=a.session, project=a.project)
     print(f"🛠️ 已开工 {fmt_task(t)}")
+    if a.session:
+        p = m.get_project_detail(t["project_id"])
+        print(f"   归入项目 #{t['project_id']}「{p['project']['name'] or '未命名'}」"
+              f" session={a.session}")
     print("干完就行,雇主会直接记账(+工资 / −罚款);申报的工价只是参考,雇主说了算")
 
 
@@ -195,7 +222,7 @@ def cmd_settle(a):
           f"「{m.task(a.task_id)['title']}」"
           f" {sign}{fmt(abs(r['amount']))}"
           f" → {r['agent']} 现余额 {fmt(r['balance'])}"
-          f" · 项目净额 {fmt(r['net'])}({r['entries']} 笔)")
+          f" · 任务净额 {fmt(r['net'])}({r['entries']} 笔)")
     print(r["body"])
 
 
@@ -225,15 +252,27 @@ def cmd_entry_del(a):
     m = AImoney(a.db)
     r = m.delete_entry(a.ledger_id)
     print(f"🗑️ 流水 #{a.ledger_id} 已删除(原 {fmt(r['removed'])}) → "
-          f"项目 #{r['task_id']} 净额 {fmt(r['net'])}({r['entries']} 笔)"
+          f"任务 #{r['task_id']} 净额 {fmt(r['net'])}({r['entries']} 笔)"
           f" · {r['agent']} 现余额 {fmt(r['balance'])}")
+
+
+def cmd_task_del(a):
+    require_key(a)
+    m = AImoney(a.db)
+    r = m.delete_task(a.task_id)
+    msg = f"🗑️ 任务 #{a.task_id} 已删除(清回净额 {fmt(r['removed_net'])}) → "
+    if r["project_pruned"]:
+        msg += "空项目已一并删除 → "
+    msg += f"{r['agent']} 现余额 {fmt(r['balance'])}"
+    print(msg)
 
 
 def cmd_project_del(a):
     require_key(a)
     m = AImoney(a.db)
-    r = m.delete_task(a.task_id)
-    print(f"🗑️ 项目 #{a.task_id} 已删除(清回净额 {fmt(r['removed_net'])}) → "
+    r = m.delete_project(a.project_id)
+    print(f"🗑️ 项目 #{a.project_id}「{r['name'] or '未归组'}」已删除"
+          f" · {r['tasks']} 个任务 / {r['entries']} 笔流水,净扣回 {fmt(r['removed_net'])} → "
           f"{r['agent']} 现余额 {fmt(r['balance'])}")
 
 
@@ -293,7 +332,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="aimoney", parents=[common],
         description="AI Agent 钱包与计件工资系统:干好发钱,干砸罚款。")
-    p.add_argument("--version", action="version", version="aimoney 0.1.0")
+    p.add_argument("--version", action="version", version=f"aimoney {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     # agent 侧
@@ -308,11 +347,18 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--category", default=None,
                    help=f"任务分类,推荐: {'/'.join(CATEGORIES)}")
     c.add_argument("--desc", default="", help="任务说明(可选)")
+    c.add_argument("--session", default=None,
+                   help="会话 id(如 $OPENCODE_SESSION_ID),同会话的活归同一个项目")
+    c.add_argument("--project", default=None,
+                   help="项目显示名(一句话),同 session 再传会覆盖旧名")
     c.set_defaults(fn=cmd_start)
     c = sub.add_parser("list", parents=[common],
-                       help="项目账户分页列表:净额 = Σ流水,一页 10 个")
+                       help="任务账户分页列表:净额 = Σ流水,一页 10 个")
     c.add_argument("--page", type=int, default=1)
     c.set_defaults(fn=cmd_list)
+    c = sub.add_parser("projects", parents=[common],
+                       help="项目(会话)分组列表:按最近活动排序,带任务数/净收入")
+    c.set_defaults(fn=cmd_projects)
     c = sub.add_parser("finish", parents=[common],
                        help="交活留痕:写自述/交付物/自评(不动钱、不动状态)")
     c.add_argument("task_id", type=int, help="start 输出里的账户编号")
@@ -372,15 +418,20 @@ def build_parser() -> argparse.ArgumentParser:
                        help="删除流水(纠错):余额与工资条同步撤回")
     c.add_argument("ledger_id", type=int)
     c.set_defaults(fn=cmd_entry_del)
+    c = sub.add_parser("task-del", parents=[common],
+                       help="删除单个任务账户:流水/结算单一并清掉,余额同步扣回;"
+                            "若其项目因此空了也顺手删掉")
+    c.add_argument("task_id", type=int, help="任务编号")
+    c.set_defaults(fn=cmd_task_del)
     c = sub.add_parser("project-del", parents=[common],
-                       help="删除整个项目账户:流水/结算单一并清掉,余额同步扣回")
-    c.add_argument("task_id", type=int)
+                       help="删除整条项目(会话):名下所有任务/流水/结算单一并清掉,余额同步扣回")
+    c.add_argument("project_id", type=int, help="项目编号(aimoney projects 查)")
     c.set_defaults(fn=cmd_project_del)
     c = sub.add_parser("wallet-del", parents=[common],
                        help="删除空钱包(雇主):清掉误报工留下的僵尸账户;"
-                            "有流水或有项目则拒绝,免得留下查不出的孤儿账")
+                            "有流水/有任务/有项目则拒绝,免得留下查不出的孤儿账")
     c.add_argument("wallet_agent", metavar="agent",
-                   help="钱包身份(必须余额 0、无流水、无项目)")
+                   help="钱包身份(必须余额 0、无流水、无任务与项目)")
     c.set_defaults(fn=cmd_wallet_del)
     c = sub.add_parser("adjust", parents=[common], help="手工调账:奖金/修正(雇主)")
     c.add_argument("agent")

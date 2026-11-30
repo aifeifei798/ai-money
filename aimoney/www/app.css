@@ -503,10 +503,11 @@ a {
   padding: var(--space-2) var(--space-4);
 }
 
-/* 项目行是个按钮:点进去才切到项目视图。重置掉 button 外观,保留 .row 的网格 */
-.acct-projects .project-row {
+/* 可点行:账户视图的项目行 + 项目视图的任务行共用同一块面板语言。
+   重置掉 button 外观,保留 .row 的网格;任务行多两列放编号和分类。 */
+.acct-projects .row-btn {
   display: grid;
-  grid-template-columns: 5ch 6ch minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-3) var(--space-4);
   align-items: baseline;
   width: 100%;
@@ -524,8 +525,13 @@ a {
   transition: background-color var(--duration-forge) var(--ease-forge);
 }
 
-.acct-projects .project-row:last-child { border-bottom: 0; }
-.acct-projects .project-row:hover { background: var(--layer-subtle); }
+/* 任务行多两列:编号 + 分类 */
+.acct-projects .row-btn.has-meta {
+  grid-template-columns: 5ch 6ch minmax(0, 1fr) auto;
+}
+
+.acct-projects .row-btn:last-child { border-bottom: 0; }
+.acct-projects .row-btn:hover { background: var(--layer-subtle); }
 
 .id, .kind, .cat {
   font-family: var(--font-mono);
@@ -1091,6 +1097,10 @@ footer code { font-family: var(--font-mono); }
   .board-list .row { grid-template-columns: minmax(0, 1fr) auto; }
   .board-list .row .id,
   .board-list .row .cat { display: none; }
+
+  .acct-projects .row-btn.has-meta { grid-template-columns: minmax(0, 1fr) auto; }
+  .acct-projects .row-btn .id,
+  .acct-projects .row-btn .cat { display: none; }
 
   .split-num { font-size: var(--text-xl); }
   .money-big { font-size: var(--text-xl); }

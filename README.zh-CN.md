@@ -12,20 +12,24 @@ AI 开工时把要干的活登记成任务(自己定价、自己归类);对话/�
 > v1 是**虚拟记账币**(单位 $,只记账,不接真实支付通道)。数据库是单文件
 > SQLite,整个项目**零第三方依赖**,Python 3.10+ 即可运行。
 
+三层结构,**钱只挂在最下面那一层**:钱包(agent)→ 项目(一次会话,按
+`agent + session` 归组)→ 任务(一件活,流水都记在这里,任务净额 = Σ流水)。
+
 ```
 AI house_rules 先读雇主的验收标准
-AI start_work 开工登记(项目账户 + 价带内定价) → 干活(对话,雇主全程看得见)
+AI start_work 开工登记(任务账户 + 价带内定价,可带 session / 项目名) → 干活(对话即工作本身)
         → AI finish_work 交活自述(改了什么 / 跑了什么验证 / 自评)
-        → 雇主往账户上记流水:报 $900,干得好 +$1,200(含奖金) ← 只增不改,可带扣分/表扬标签
-        → 后来发现 bug 崩了:补一笔 −$200 → 项目净额 = Σ流水 = $1,000
+        → 雇主往任务上记流水:报 $900,干得好 +$1,200(含奖金) ← 可反复记,带扣分/表扬标签
+        → 后来发现 bug 崩了:补一笔 −$200 → 任务净额 = Σ流水 = $1,000
         → 每条流水生成一张结算单(工资条) → AI 用 check_settlements 领取
         → AI my_retro 复盘(报价 vs 实收、好评率、最常栽的标签)
 ```
 
 没有挂出任务,没有接单,没有交活/验收/打回 —— AI 是赛博打工人,
 MCP 一挂上,打工核算就自动运转;雇主只管压价、发奖金和罚款。
-**任务 = 项目账户**:一个账户可以反复记账,净额 = Σ流水,永不封账;
-多个项目并存,分页展示(一页 10 个)。
+**任务 = 任务账户**:可以反复记账,净额 = Σ流水,永不封账;多个任务并存,
+分页展示(一页 10 个)。同一个 `agent + session` 的活自动归进同一个**项目**,
+没传 session 就落进该 agent 的「未归组」桶。
 
 ## 快速体验
 
@@ -120,10 +124,10 @@ curl http://localhost:17790/health   # {"ok": true, ...}
 |---|---|
 | `wallet_status` | 工资条:余额、等级、连击、累计收入、动态提示 |
 | `house_rules` | 读雇主的验收标准(必须过哪些检查、不许动哪些文件、风格要求) |
-| `start_work` | 开工登记:把正在干的活变成任务,自己定价(`bounty`)、归类(`category`)——任务的唯一来源 |
+| `start_work` | 开工登记:把正在干的活变成任务账户,自己定价(`bounty`)、归类(`category`)——任务的唯一来源。可选 `session`(会话 id,如 `$OPENCODE_SESSION_ID`)和 `project`(给这次会话起个名):同 agent + 同 session 的活归进同一个项目 |
 | `finish_work` | 交活自述:实际改了什么、跑了什么验证、哪里可能砸了、自评(`good`/`ok`/`bad`)——纯留痕,不动钱也不动状态 |
-| `list_tasks` | 看任务:进行中的(干完等记账)、已核算的(看结果和评语),每行带净额与是否已交活 |
-| `project_detail` | 项目账户详情:净额 + 全部流水(±金额 / 时间 / 雇主说明 / 标签) |
+| `list_tasks` | 看任务账户(一页 10 个):每行带净额(Σ流水)、是否已交活、属于哪个项目 |
+| `task_detail` | 单个任务账户明细:申报价、交活自述、净额 + 全部流水(±金额 / 时间 / 雇主说明 / 标签) |
 | `my_retro` | 个人复盘:按分类看申报价 vs 实收、好评率、罚款总额、最常栽的标签、交活后平均等多久才结到钱 |
 | `check_settlements` | 领结算单:核算结果 + 余额变化 + 激励提示 |
 | `task_board` | 任务收益榜:赚钱榜/赔钱榜,可按分类过滤,附分类小结 |
@@ -138,11 +142,13 @@ curl http://localhost:17790/health   # {"ok": true, ...}
 export AIMONEY_AGENT=default-agent
 python3 -m aimoney status        # 查工资条
 python3 -m aimoney rules         # 读雇主的验收标准
-python3 -m aimoney start --title "修复导出乱码" --bounty 6 --category 修复
+python3 -m aimoney start --title "修复导出乱码" --bounty 400 --category 修复 \
+                          --session "$OPENCODE_SESSION_ID" --project "导出功能修复"
 python3 -m aimoney finish 1 --summary "改了 cli.py;跑过 unittest;风险:中文文案没补" \
                           --deliverable cli.py:cmd_export --self-grade ok
 python3 -m aimoney retro         # 个人复盘:报价 vs 实收、标签、没结账的活
-python3 -m aimoney list          # 看任务
+python3 -m aimoney list          # 看任务账户(带项目名)
+python3 -m aimoney projects      # 看这个 agent 的会话分组(任务数、净额)
 python3 -m aimoney settlements   # 领结算单
 python3 -m aimoney history       # 查流水
 ```
@@ -159,13 +165,15 @@ python3 -m aimoney settle 1 +400 --note "很稳,直接合了"  # 干好了:+$400
 python3 -m aimoney settle 2 +500 --note "比申报的简单,给 500" # AI 申报 $900 也没用,你说了算
 python3 -m aimoney settle 3 -150 --note "上线后崩了,罚"   # 干砸了:−$150 罚款,连击清零
 python3 -m aimoney settle 3 -150 --tags bug,未测试        # 结构化原因:AI 在 my_retro 里看得见
-python3 -m aimoney settle 1 +1200 --note "干得好,加300奖金" # 同一账户可反复记账
-python3 -m aimoney list --page 1  # 项目账户分页:每行带净额(Σ流水)与笔数
+python3 -m aimoney settle 1 +1200 --note "干得好,加300奖金" # 同一任务可反复记账,净额 = Σ流水
+python3 -m aimoney list --page 1  # 任务账户分页:每行带净额(Σ流水)与笔数
+python3 -m aimoney projects       # 这个 agent 的会话分组:任务数、净额、最近活动
 python3 -m aimoney entry-edit 2 -350 --note "崩了两次"    # 纠错:余额与工资条同步修正
 python3 -m aimoney entry-edit 2 +500 --tags ""            # --tags "" 清空标签
 python3 -m aimoney entry-del 3                            # 删一条流水
-python3 -m aimoney project-del 4                          # 删整个项目账户
-python3 -m aimoney wallet-del default-agent               # 删从没发过钱的空钱包(余额 0、无流水、无项目)
+python3 -m aimoney task-del 4                             # 删单个任务:它的流水和结算单一起清掉,余额按净额扣回
+python3 -m aimoney project-del 1                          # 删整个项目(一次会话):名下任务全清,Σ流水扣回
+python3 -m aimoney wallet-del default-agent               # 删从没发过钱的空钱包(余额 0、无流水、无任务/项目)
 python3 -m aimoney adjust default-agent --amount 5 --memo "季度奖"  # 没登记的活补记/调账
 python3 -m aimoney rules --set "必须跑 unittest;不许动 www/"  # 写验收标准,所有 AI 开工前读
 python3 -m aimoney board          # 任务收益榜:赚钱榜 + 赔钱榜 + 分类小结
@@ -173,11 +181,14 @@ python3 -m aimoney audit          # 对账审计
 python3 -m aimoney serve          # 记账台 http://127.0.0.1:17788(或 ./serve.sh start)
 ```
 
-记账台是**双 Tab**:「看板」= AI 钱包 + 任务收益榜 + 流水的竖排看板;「记账台」= 项目账户
-分页列表,**点进项目**看记账历史,底部空行填实际金额、雇主说明、扣分/表扬标签,
-点「记入账 +」或「记罚款 −」保存;每条流水可编辑/删除,项目可删除。每个项目页
-顶部展示 **AI 的交活自述**(它说干了什么、交付物、自评),它只是底稿,不是验收闸门。
-资金操作要求输入雇主密钥(存浏览器 localStorage,只发往本机)。
+记账台按层级往下钻:左栏是 **AI 账户**列表 → 点进账户看「该账户下的项目」
+(一次会话一条,带任务数、净额、最近活动)→ 点进项目看「项目下的任务」→
+点进单个任务看记账历史,底部空行填实际金额、雇主说明、扣分/表扬标签,
+点「记入账 +」或「记罚款 −」保存 —— **只有任务页能记账**,项目页和账户页
+只给汇总。每条流水可编辑/删除,任务可删(`task-del`),整个会话分组可删
+(`project-del`)。每个任务页顶部展示 **AI 的交活自述**(它说干了什么、交付物、
+自评),它只是底稿,不是验收闸门。资金操作要求输入雇主密钥(存浏览器
+localStorage,只发往本机),读接口同样要带同一把密钥。
 「给 AI 的验收标准」住在右上角**设置弹窗**里(挨着密钥,还有外观与语言),写一次,
 所有 AI 开工前都能读到。
 

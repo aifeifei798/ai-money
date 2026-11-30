@@ -21,16 +21,16 @@ import traceback
 from pathlib import Path
 
 try:
-    from . import paystub
+    from . import __version__, paystub
     from .core import AImoney, CoreError, SELF_GRADE_LABELS, split_tags
     from .money import fmt, parse_money
 except ImportError:  # 允许直接以脚本方式运行
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from aimoney import paystub
+    from aimoney import __version__, paystub
     from aimoney.core import AImoney, CoreError, SELF_GRADE_LABELS, split_tags
     from aimoney.money import fmt, parse_money
 
-SERVER_INFO = {"name": "aimoney", "version": "0.1.0"}
+SERVER_INFO = {"name": "aimoney", "version": __version__}
 
 # 连上就进系统提示的「入职须知」。客户端(OpenCode / Claude Code 等)会把它
 # 注入到 <mcp_instructions> —— 这是让接了 MCP 的 AI 真会用的最大杠杆:
@@ -49,7 +49,10 @@ SERVER_INSTRUCTIONS = (
     "你这一侧永远没有资金工具。\n"
     "6. 新会话开场先调 wallet_status;有未读结算单就调 check_settlements 领工资条。"
     "报工价或挑活之前先调 my_retro,看自己哪类活最亏、常被什么标签扣分。\n"
-    "7. 雇主可能写了验收标准:调 house_rules 读它,照着做能少被罚款。"
+    "7. 雇主可能写了验收标准:调 house_rules 读它,照着做能少被罚款。\n"
+    "8. 同一会话里的活归同一个项目:start_work 传 session 为你的会话 id"
+    "(OpenCode 的 $OPENCODE_SESSION_ID / ZCode 的同类环境变量)+ project 为"
+    "这次工作流名,同 session 的活自动聚在一起,方便雇主按会话看账。\n"
 )
 
 
@@ -72,9 +75,11 @@ TOOLS = [
         "name": "start_work",
         "description": (
             "【动手之前调】开工登记 —— 任务的唯一来源:把正在干的活登记成一个"
-            "项目账户并自报工价。申报价必须在你当前职级的单件价带内(级别越高能接的"
+            "任务账户并自报工价。申报价必须在你当前职级的单件价带内(级别越高能接的"
             "单越大),按实际工作量估,别习惯性报满上限。一个活只登记一次:同一件事"
-            "别拆成多个账户刷收入。雇主记账时金额说了算 —— 你这一侧不动钱。"),
+            "别拆成多个账户刷收入。雇主记账时金额说了算 —— 你这一侧不动钱。"
+            "传 session(你的会话 id,$OPENCODE_SESSION_ID 之类)把同会话的活"
+            "归进同一个项目,方便雇主按会话看账;传 project 给这个项目起个显示名。"),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -86,6 +91,12 @@ TOOLS = [
                     "description": "任务分类:功能/修复/重构/测试/文档/运维/调研/其他,不传默认其他"},
                 "penalty": {"type": "string", "description": "自己申报的罚金,默认 \"0\""},
                 "desc": {"type": "string", "description": "任务说明(可选)"},
+                "session": {"type": "string",
+                            "description": "本次会话 id(如 $OPENCODE_SESSION_ID),"
+                                          "同 agent + 同 session 复用同一个项目;不传走未归组桶"},
+                "project": {"type": "string",
+                            "description": "项目显示名(一句话,如「三级账户结构改造」),"
+                                          "同 session 再传会覆盖旧名;首次传建议带上"},
             },
             "required": ["title", "bounty"],
         },
@@ -101,7 +112,7 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "task_id": {"type": "integer", "description": "要交活的项目账户编号(start_work 返回的 #)"},
+                "task_id": {"type": "integer", "description": "要交活的任务编号(start_work 返回的 #)"},
                 "summary": {"type": "string",
                             "description": "交活自述:干了什么、怎么干的、哪里可能有风险"},
                 "deliverable": {"type": "string",
@@ -145,7 +156,7 @@ TOOLS = [
     {
         "name": "list_tasks",
         "description": (
-            "看项目账户列表(一页 10 个):每个账户的净额 = Σ流水。想知道手上还有"
+            "看任务账户列表(一页 10 个):每个账户的净额 = Σ流水。想知道手上还有"
             "哪些活没结、或找活编号时调。"),
         "inputSchema": {
             "type": "object",
@@ -158,14 +169,14 @@ TOOLS = [
                         "idempotentHint": True, "openWorldHint": False},
     },
     {
-        "name": "project_detail",
+        "name": "task_detail",
         "description": (
-            "查单个账户明细:申报价、你的交活自述、净额、全部流水(每条 ±金额/时间/"
+            "查单个任务账户明细:申报价、你的交活自述、净额、全部流水(每条 ±金额/时间/"
             "评语/标签)。想知道某件事为什么被扣、谁给你发过钱、当时雇主说了什么时调。"),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "task_id": {"type": "integer", "description": "项目编号"},
+                "task_id": {"type": "integer", "description": "任务编号"},
             },
             "required": ["task_id"],
         },
@@ -239,10 +250,16 @@ class AgentServer:
         t = self.m.start_work(
             self.agent, str(args["title"]), parse_money(str(args["bounty"])),
             parse_money(str(args.get("penalty") or "0")),
-            str(args.get("desc") or ""), args.get("category"))
+            str(args.get("desc") or ""), args.get("category"),
+            session=args.get("session"), project=args.get("project"))
+        proj_hint = ""
+        if args.get("session") and t["project_id"]:
+            p = self.m.get_project_detail(t["project_id"])
+            proj_hint = (f"\n   → 归入项目 #{t['project_id']}"
+                         f"「{p['project']['name'] or '未命名'}」(同 session 自动复用)")
         text = (f"🛠️ 已开工 #{t['id']} [{t['category']}]「{t['title']}」"
                 f"(申报工价 {fmt(t['bounty'])} / 罚金 {fmt(t['penalty'])},"
-                f"雇主记账时说了算)。开干,干完就行!")
+                f"雇主记账时说了算)。开干,干完就行!{proj_hint}")
         hints = ["干完调 finish_work 交活留痕", "别为同一件事再开一个账户"]
         if self.m.house_rules():
             hints.append("雇主写了验收标准,开工前调 house_rules 读")
@@ -280,17 +297,19 @@ class AgentServer:
         return rules + "\n" + _next("照着做再交活")
 
     def t_list_tasks(self, args: dict) -> str:
-        p = self.m.projects(int(args.get("page") or 1))
+        p = self.m.task_accounts(int(args.get("page") or 1))
         if not p["tasks"]:
-            return ("还没有项目账户。要干活就先 start_work 开工登记,"
+            return ("还没有任务账户。要干活就先 start_work 开工登记,"
                     "干完 finish_work 交活!")
-        lines = [f"项目账户 · 第 {p['page']}/{p['pages']} 页 · 共 {p['total']} 个"]
+        lines = [f"任务账户 · 第 {p['page']}/{p['pages']} 页 · 共 {p['total']} 个"]
         for t in p["tasks"]:
             net = t["net"]
             sign = "+" if net >= 0 else ""
             line = (f"#{t['id']} [{t['category']}]「{t['title']}」"
                     f" 净额 {sign}{fmt(net)} · {t['entries']} 笔流水"
                     f" · 申报工价 {fmt(t['bounty'])}")
+            if t.get("project_name"):
+                line += f" · 项目「{t['project_name']}」"
             if t["submitted_at"]:
                 line += " · 已交活"
             if t["verdict_note"]:
@@ -318,13 +337,13 @@ class AgentServer:
                 sign = "+" if r["earned"] >= 0 else ""
                 lines.append(f"  #{r['id']} [{r['category']}]「{r['title']}」"
                              f" {sign}{fmt(r['earned'])} ({r['settles']} 次结算)")
-        lines.append(_next("自己的历史调 my_retro;某个活为什么被扣调 project_detail"))
+        lines.append(_next("自己的历史调 my_retro;某个活为什么被扣调 task_detail"))
         return "\n".join(lines)
 
-    def t_project_detail(self, args: dict) -> str:
-        d = self.m.project_detail(int(args["task_id"]))
+    def t_task_detail(self, args: dict) -> str:
+        d = self.m.task_detail(int(args["task_id"]))
         t = d["task"]
-        lines = [f"项目账户 #{t['id']} [{t['category']}]「{t['title']}」"
+        lines = [f"任务账户 #{t['id']} [{t['category']}]「{t['title']}」"
                  f" · 申报工价 {fmt(t['bounty'])} / 罚金 {fmt(t['penalty'])}"]
         if t["assignee"] and t["assignee"] != self.agent:
             lines.append(f"(这个账户归 {t['assignee']},你只能查不能交活)")
@@ -376,10 +395,12 @@ class AgentServer:
         "my_retro": t_my_retro,
         "house_rules": t_house_rules,
         "list_tasks": t_list_tasks,
-        "project_detail": t_project_detail,
+        "task_detail": t_task_detail,
         "task_board": t_task_board,
         "wallet_history": t_wallet_history,
     }
+    # Compat alias for MCP clients that still call project_detail (renamed to task_detail in v0.4)
+    HANDLERS["project_detail"] = t_task_detail
 
     # ----- JSON-RPC 骨架 -----
 

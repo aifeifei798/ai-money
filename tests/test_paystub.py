@@ -95,11 +95,21 @@ class PaystubTest(unittest.TestCase):
                                  "示例都没跑", "boss")
         self.assertIn("核算: −$3.00(罚款 · 干砸了)", body)
 
-    def test_render_settlement_shows_project_account(self):
+    def test_render_settlement_shows_task_account(self):
         task = {"id": 1, "title": "大功能", "category": "功能", "bounty": 90000}
         body = render_settlement(make_w(balance=100000), task, 120000,
                                  "干得好,加300奖金", "boss", net=100000, entries=2)
-        self.assertIn("[📒 项目账户] 净额: $1,000.00 · 已记 2 笔", body)
+        self.assertIn("[📒 任务账户] 净额: $1,000.00 · 已记 2 笔", body)
+        self.assertNotIn("[📁 项目]", body)   # 没传项目就不输出
+
+    def test_render_settlement_shows_project(self):
+        task = {"id": 1, "title": "登录模块", "category": "功能", "bounty": 20000}
+        body = render_settlement(make_w(), task, 20000, "ok", "boss",
+                                 net=20000, entries=1, project_name="三级账户结构")
+        self.assertIn("[📁 项目] 「三级账户结构」", body)
+        # 项目行在工资条身份行之后、核算行之前
+        lines = body.split("\n")
+        self.assertEqual(lines[2], "[📁 项目] 「三级账户结构」")
 
     def test_render_settlement_shows_tags(self):
         task = {"id": 1, "title": "改导出", "category": "修复", "bounty": 5000}

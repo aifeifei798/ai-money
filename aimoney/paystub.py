@@ -141,17 +141,21 @@ def render_retro(r: dict) -> str:
 def render_settlement(s: dict, task: dict, amount: int,
                       note: str, reviewer: str,
                       net: int | None = None, entries: int | None = None,
-                      tags: list[str] | None = None) -> str:
+                      tags: list[str] | None = None,
+                      project_name: str | None = None) -> str:
     """结算单全文(生成后存库,AI 领取时原样展示)。
 
     记账式:amount > 0 是挣到的工资,amount < 0 是扣掉的罚款;
-    net/entries 是记账后该项目账户的净额与笔数(流水账,可反复记)。
-    tags 是雇主选的结构化评语标签;新参数都有默认值,旧库历史原样渲染。
+    net/entries 是记账后该任务账户的净额与笔数(流水账,可反复记)。
+    tags 是雇主选的结构化评语标签;project_name 是该任务所属项目(会话分组)的
+    显示名 —— 未归组时为空,不输出。新参数都有默认值,旧库历史原样渲染。
     """
     title = task.get("title", f"#{task.get('id')}")
     cat = task.get("category") or "其他"
     head = f"--- 结算单 · [{cat}] 「{title}」 ---"
     lines = [head, state_line(s)]
+    if project_name:
+        lines.append(f"[📁 项目] 「{project_name}」")
     if amount < 0:
         settle_line = f"核算: −{fmt(-amount)}(罚款 · 干砸了) · 结算人: {reviewer}"
     else:
@@ -167,7 +171,7 @@ def render_settlement(s: dict, task: dict, amount: int,
             lines.append(f"[⚖️ 报价] 申报 {fmt(task['bounty'])} · 实发 {fmt(amount)}"
                          f" · {cmp}")
     if net is not None:
-        tail = f"[📒 项目账户] 净额: {fmt(net)}"
+        tail = f"[📒 任务账户] 净额: {fmt(net)}"
         if entries is not None:
             tail += f" · 已记 {entries} 笔"
         lines.append(tail)

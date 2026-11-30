@@ -36,11 +36,11 @@ const I18N = {
     ledgerCount: "{n} entries",
     earnHead: "Top earners",
     loseHead: "Money losers",
-    earnEmpty: "No paid projects yet.",
+    earnEmpty: "No paid tasks yet.",
     loseEmpty: "Zero losses. Keep it up!",
     ledgerEmpty: "The ledger is empty.",
     ledgerEmptyDo: "After the first entry, every + wage / − fine lands here.",
-    catSummaryEmpty: "No projects yet.",
+    catSummaryEmpty: "No tasks yet.",
     entryHistory: "Entry history",
     newEntry: "New entry",
     entryAmount: "Amount ($, unsigned)",
@@ -49,14 +49,16 @@ const I18N = {
     entryNotePh: "e.g. Great work, +$300 bonus / crashed in prod, fined",
     btnCredit: "Record +",
     btnFine: "Fine −",
-    delProject: "Delete project",
-    delHint: "clears entries and pay stubs together, balance is rolled back",
+    delTask: "Delete this task",
+    delTaskHint: "clears this task's entries and pay stubs together, balance is rolled back",
+    delProjectGroup: "Delete whole project",
+    delProjectGroupHint: "deletes every task inside it; entries, pay stubs and balance roll back",
     auditOk: "Books consistent ✓",
     auditBad: "{n} inconsistencies found",
     accountNone: "no account",
     ledgerEmptyTask: "No entries on this account yet — record the first one below.",
     entriesN: "{n} entries",
-    netLabel: "project net",
+    netLabel: "task net",
     quoted: "quoted {p}",
     wage: "wage",
     fine: "fine",
@@ -66,13 +68,15 @@ const I18N = {
     amountInvalid: "Invalid amount: digits and at most two decimals only, e.g. 1200 or 300.50.",
     amountPositiveOnly: "Enter a positive amount here; wage or fine is chosen by the button.",
     amountZero: "Amount cannot be 0.",
-    entrySaved: "Recorded (entry #{id}):{amt} · project net {net}",
-    entryEdited: "Entry #{id} updated:{amt} · project net {net}",
-    entryDeleted: "Entry #{id} deleted · project net {net}",
-    projectDeleted: "Project #{id} deleted, balance rolled back",
+    entrySaved: "Recorded (entry #{id}):{amt} · task net {net}",
+    entryEdited: "Entry #{id} updated:{amt} · task net {net}",
+    entryDeleted: "Entry #{id} deleted · task net {net}",
+    taskDeleted: "Task #{id} deleted, balance rolled back",
+    projectGroupDeleted: "Project deleted, {n} tasks cleared, balance rolled back",
     confirmDeleteEntry: "Delete entry #{id} ({amt})? Balance and pay stub are rolled back together.",
-    confirmDeleteProject: "Delete project #{id} “{title}”? Entries and pay stubs are cleared, balance rolled back by {amt}.",
-    openFailed: "Failed to open project: {msg}",
+    confirmDeleteTask: "Delete task #{id} “{title}”? Entries and pay stubs are cleared, balance rolled back by {amt}.",
+    confirmDeleteProject: "Delete this whole project? Its {n} tasks, their entries and pay stubs are all cleared, balance rolled back by {amt}. This cannot be undone.",
+    openFailed: "Failed to open: {msg}",
     loadFailed: "Failed to load the books: {msg}",
     saving: "saving…",
     fatalError: "Something went wrong: {msg}",
@@ -83,7 +87,6 @@ const I18N = {
     editNote: "Employer note",
     save: "Save",
     cancel: "Cancel",
-    streakLabel: "streak",
     openedBy: "opened by",
     openedAt: "at",
     auditLabel: "audit",
@@ -115,27 +118,43 @@ const I18N = {
     railEmptyDo: "An account appears when an agent calls start_work.",
     openAria: "Open {agent} — {n} projects, net {net}",
     untitledProject: "Untitled project",
+    unfiledProject: "Unfiled work",
+    untitledTask: "Untitled task",
     statusLabel: "status",
     scopeAllKicker: "Whole wallet",
     scopeAllTitle: "All accounts",
     scopeAllLede: "Everything across accounts: income and fines from every wallet, plus the newest ledger entries.",
     scopeAcctKicker: "AI account",
-    scopeAcctLede: "This account alone: income, fines and net come from its own wallet. Its projects are listed below — open one to record.",
-    scopeTaskKicker: "{agent} · project",
-    scopeTaskLede: "This project alone: income, fines and net come from its own entries, and bookkeeping here writes only to it.",
+    scopeAcctLede: "This account alone: income, fines and net come from its own wallet. Its projects are listed below — open one to see the tasks inside.",
+    scopeProjectKicker: "{agent} · project",
+    scopeProjectLede: "One session's work: income, fines and net come from the tasks inside it. Open a task to record against it.",
+    scopeTaskKicker: "{agent} · task",
+    scopeTaskLede: "This task alone: income, fines and net come from its own entries, and bookkeeping here writes only to it.",
     incomeLabel: "Income",
     finesLabel: "Fines",
     splitNoteAll: "Income = Σ wallet earnings · Fines = earnings − balance (full history, not just the 30 shown)",
     splitNoteAcct: "Income = what this wallet has earned · Fines = earnings − current balance · Net = balance",
+    splitNoteProject: "Split across {n} entries in this project · income = positive, fines = negative · net = income − fines",
     splitNoteOne: "Split across {n} entries · income = positive, fines = negative · net = income − fines",
     acctProjects: "Projects under this account",
     acctProjectCount: "{n} projects",
     acctNoProjects: "Nothing under this account yet.",
+    projectTasks: "Tasks in this project",
+    projectTaskCount: "{n} tasks",
+    projectNoTasks: "No tasks in this project yet.",
+    unfiledHead: "Tasks with no project ({n})",
+    lastActivity: "last activity",
     accountMissing: "This account no longer exists.",
-    openProjectAria: "Open project #{id} — {title}, net {net}",
+    openProjectAria: "Open project {name} — {n} tasks, net {net}",
+    openTaskAria: "Open task #{id} — {title}, net {net}",
     backToAcct: "← {agent}'s projects",
+    backToProject: "← {name}",
     backToAll: "← All accounts",
     projectMissing: "This project no longer exists.",
+    taskMissing: "This task no longer exists.",
+    sessionLabel: "session",
+    tasksInLabel: "{n} tasks",
+    entriesInLabel: "{n} entries",
 
     // AI self-report (finish_work) + structured reason tags + house rules
     reportTitle: "AI self-report",
@@ -193,11 +212,11 @@ const I18N = {
     ledgerCount: "{n} 笔流水",
     earnHead: "赚钱榜",
     loseHead: "赔钱榜",
-    earnEmpty: "还没有赚到钱的项目。",
+    earnEmpty: "还没有赚到钱的活。",
     loseEmpty: "零亏损,保持!",
     ledgerEmpty: "账本还是空的。",
     ledgerEmptyDo: "第一次记账后,每一笔 +工资 / −罚款都会记在这里。",
-    catSummaryEmpty: "还没有项目。",
+    catSummaryEmpty: "还没有任务。",
     entryHistory: "记账历史",
     newEntry: "新增一笔",
     entryAmount: "实际金额($,不带符号)",
@@ -206,14 +225,16 @@ const I18N = {
     entryNotePh: "例如:干得好,加 300 奖金 / 上线后崩了,罚",
     btnCredit: "记入账 +",
     btnFine: "记罚款 −",
-    delProject: "删除此项目",
-    delHint: "连流水带工资条一起清,余额同步扣回",
+    delTask: "删除此任务",
+    delTaskHint: "连该任务的流水带工资条一起清,余额同步扣回",
+    delProjectGroup: "删除整个项目",
+    delProjectGroupHint: "把它名下所有任务一起删,流水、工资条、余额全部回滚",
     auditOk: "账本一致 ✓",
     auditBad: "发现 {n} 处不平账",
     accountNone: "未指派",
-    ledgerEmptyTask: "账户上还没有流水,在下面记第一笔。",
+    ledgerEmptyTask: "任务上还没有流水,在下面记第一笔。",
     entriesN: "{n} 笔流水",
-    netLabel: "项目净额",
+    netLabel: "任务净额",
     quoted: "申报工价 {p}",
     wage: "工资",
     fine: "罚款",
@@ -223,13 +244,15 @@ const I18N = {
     amountInvalid: "金额格式不对:只允许数字和最多两位小数,例如 1200 或 300.50。",
     amountPositiveOnly: "这里填正数金额,入账还是罚款用按钮选。",
     amountZero: "金额不能为 0。",
-    entrySaved: "已记账(流水 #{id}):{amt} · 项目净额 {net}",
-    entryEdited: "流水 #{id} 已更新:{amt} · 项目净额 {net}",
-    entryDeleted: "流水 #{id} 已删除 · 项目净额 {net}",
-    projectDeleted: "项目 #{id} 已删除,余额同步扣回",
+    entrySaved: "已记账(流水 #{id}):{amt} · 任务净额 {net}",
+    entryEdited: "流水 #{id} 已更新:{amt} · 任务净额 {net}",
+    entryDeleted: "流水 #{id} 已删除 · 任务净额 {net}",
+    taskDeleted: "任务 #{id} 已删除,余额同步扣回",
+    projectGroupDeleted: "项目已删除,{n} 个任务一并清掉,余额同步扣回",
     confirmDeleteEntry: "删除流水 #{id}({amt})?余额与工资条同步撤回。",
-    confirmDeleteProject: "删除项目 #{id}「{title}」?流水、工资条一并清掉,余额同步扣回 {amt}。",
-    openFailed: "打开项目失败:{msg}",
+    confirmDeleteTask: "删除任务 #{id}「{title}」?流水、工资条一并清掉,余额同步扣回 {amt}。",
+    confirmDeleteProject: "删除整个项目?它名下 {n} 个任务、所有流水和工资条都会一起清掉,余额同步扣回 {amt},不可撤销。",
+    openFailed: "打开失败:{msg}",
     loadFailed: "读取账本失败:{msg}",
     saving: "保存中…",
     fatalError: "出错了:{msg}",
@@ -240,7 +263,6 @@ const I18N = {
     editNote: "雇主说明",
     save: "保存",
     cancel: "取消",
-    streakLabel: "连击",
     openedBy: "开工",
     openedAt: "开工于",
     auditLabel: "对账",
@@ -272,27 +294,43 @@ const I18N = {
     railEmptyDo: "AI 调 start_work 开工时就会创建账户。",
     openAria: "打开 {agent} 的账户 — {n} 个项目,净额 {net}",
     untitledProject: "未命名项目",
+    unfiledProject: "未归组",
+    untitledTask: "未命名任务",
     statusLabel: "状态",
     scopeAllKicker: "整体核算",
     scopeAllTitle: "全部账户",
     scopeAllLede: "所有账户的合计:入账与罚款按钱包汇总,下面列最近 30 笔流水。",
     scopeAcctKicker: "AI 账户",
-    scopeAcctLede: "单账户核算:入账、罚款、净额都来自它自己的钱包;下面列它名下的项目,点一个进去记账。",
-    scopeTaskKicker: "{agent} · 项目",
-    scopeTaskLede: "单项目核算:入账、罚款、净额都来自它自己的流水,记账也只写进这一个项目。",
+    scopeAcctLede: "单账户核算:入账、罚款、净额都来自它自己的钱包;下面列它名下的项目(一次会话的工作流),点一个进去看任务。",
+    scopeProjectKicker: "{agent} · 项目",
+    scopeProjectLede: "一次会话的活:入账、罚款、净额来自它名下所有任务;点进单个任务才能记账。",
+    scopeTaskKicker: "{agent} · 任务",
+    scopeTaskLede: "单任务核算:入账、罚款、净额都来自它自己的流水,记账也只写进这一个任务。",
     incomeLabel: "入账",
     finesLabel: "罚款",
     splitNoteAll: "入账 = 各钱包累计入账之和 · 罚款 = 累计入账 − 当前余额(全量历史,不受 30 笔限制)",
     splitNoteAcct: "入账 = 这个钱包累计赚到的钱 · 罚款 = 累计入账 − 当前余额 · 净额 = 钱包余额",
+    splitNoteProject: "按该项目 {n} 笔流水拆分 · 入账为正、罚款为负 · 净额 = 入账 − 罚款",
     splitNoteOne: "按 {n} 笔流水拆分 · 入账为正、罚款为负 · 净额 = 入账 − 罚款",
     acctProjects: "该账户名下的项目",
     acctProjectCount: "{n} 个项目",
     acctNoProjects: "这个账户名下还没有项目。",
+    projectTasks: "该项目名下的任务",
+    projectTaskCount: "{n} 个任务",
+    projectNoTasks: "这个项目里还没有任务。",
+    unfiledHead: "未归组任务({n})",
+    lastActivity: "最近活动",
     accountMissing: "这个账户已不存在。",
-    openProjectAria: "打开项目 #{id} — {title},净额 {net}",
+    openProjectAria: "打开项目 {name} — {n} 个任务,净额 {net}",
+    openTaskAria: "打开任务 #{id} — {title},净额 {net}",
     backToAcct: "← 返回 {agent} 的项目列表",
+    backToProject: "← 返回「{name}」",
     backToAll: "← 返回全部账户",
     projectMissing: "这个项目已不存在。",
+    taskMissing: "这个任务已不存在。",
+    sessionLabel: "会话",
+    tasksInLabel: "{n} 个任务",
+    entriesInLabel: "{n} 笔流水",
 
     // AI 交活自述(finish_work) + 结构化扣分标签 + 验收标准
     reportTitle: "AI 交活自述",
@@ -502,16 +540,19 @@ let timer = null;
 let entryTags = new Set();        /* 记账表单里选中的扣分/表扬标签 */
 let editingTags = new Set();      /* 内联编辑那行选中的标签(不传则服务端保留原值) */
 
-/* 三种核算范围,scope 一律是字符串:all / acct:<agent> / task:<id>。
+/* 四种核算范围,scope 一律是字符串:all / acct:<agent> / project:<id> / task:<id>。
    agent 可能带特殊字符,所以进 scope 前先 encode;旧版本存的是裸项目 id,
    认出来直接当 task 处理,老书签不用重开。 */
 const ACCT_PREFIX = "acct:";
+const PROJECT_PREFIX = "project:";
 const TASK_PREFIX = "task:";
 const acctScope = (agent) => ACCT_PREFIX + encodeURIComponent(agent);
+const projectScope = (id) => PROJECT_PREFIX + id;
 const taskScope = (id) => TASK_PREFIX + id;
 const scopeKind = (s) => {
   if (s === "all") return "all";
   if (s.startsWith(ACCT_PREFIX)) return "acct";
+  if (s.startsWith(PROJECT_PREFIX)) return "project";
   if (s.startsWith(TASK_PREFIX)) return "task";
   return /^\d+$/.test(s) ? "task" : "all";
 };
@@ -521,10 +562,12 @@ const scopeAgent = (s) => {
   catch { return s.slice(ACCT_PREFIX.length); }
 };
 const scopeTaskId = (s) => Number(s.startsWith(TASK_PREFIX) ? s.slice(TASK_PREFIX.length) : s);
+const scopeProjectId = (s) => s.startsWith(PROJECT_PREFIX) ? Number(s.slice(PROJECT_PREFIX.length)) : NaN;
 const normalizeScope = (raw) => {
   const s = raw === undefined || raw === null || raw === "" ? "all" : String(raw);
   const kind = scopeKind(s);
   if (kind === "acct") return acctScope(scopeAgent(s));
+  if (kind === "project") return projectScope(scopeProjectId(s));
   if (kind === "task") return taskScope(scopeTaskId(s));
   return "all";
 };
@@ -535,25 +578,68 @@ function taskList() {
 function walletList() {
   return (state && state.wallets) || [];
 }
+function projectList() {
+  return (state && state.projects) || [];
+}
 function findTask(id) {
   return taskList().find((x) => String(x.id) === String(id)) || null;
 }
+function findProject(id) {
+  return projectList().find((x) => String(x.id) === String(id)) || null;
+}
+/* 项目显示名:有名字用名字;没起名但归过组叫「未命名项目」;
+   没 session 的桶叫「未归组」(它是该 agent 的散活集合,不是项目)。 */
+function projectDisplayName(p) {
+  if (p && p.name) return p.name;
+  return p && p.session ? t("untitledProject") : t("unfiledProject");
+}
+function tasksOfProject(projectId) {
+  return taskList().filter((x) => String(x.project_id) === String(projectId));
+}
 
 /* 左栏的唯一单位 = AI 账户。钱包行是权威(余额与累计入账都在它身上),
-   项目按 assignee 挂进账户;assignee 有任务但没有钱包行时兜底建一条。 */
+   项目按 agent 挂进账户;只有任务没有钱包行的 agent 也兜底建一条账户。 */
 function accountList() {
   const accounts = new Map();
+  const acct = (agent) => {
+    let a = accounts.get(agent);
+    if (!a) {
+      a = { agent, net: 0, hasWallet: false, projects: [], last: "" };
+      accounts.set(agent, a);
+    }
+    return a;
+  };
   for (const w of walletList()) {
-    accounts.set(w.agent, { agent: w.agent, net: w.balance || 0, hasWallet: true, projects: [], last: "" });
+    const a = acct(w.agent);
+    a.net = w.balance || 0;
+    a.hasWallet = true;
   }
-  for (const task of taskList()) {
-    const agent = task.assignee || "";
+  const known = new Set();
+  for (const p of projectList()) {
+    if (!p.agent) continue;
+    known.add(String(p.id));
+    acct(p.agent).projects.push(p);
+  }
+  /* 兜底:任务指向的项目行不存在(老库没跑迁移 / 手工改库)时,
+     按 agent 记进 stray,账户视图里另起一段列出,不让任务凭空消失 */
+  const stray = new Map();
+  for (const t of taskList()) {
+    const agent = t.assignee || "";
     if (!agent) continue;
-    const acct = accounts.get(agent) || { agent, net: 0, hasWallet: false, projects: [], last: "" };
-    accounts.set(agent, acct);
-    acct.projects.push(task);
-    if (!acct.hasWallet) acct.net += task.net || 0;
-    if (String(task.created_at || "") > acct.last) acct.last = task.created_at || "";
+    const a = acct(agent);
+    if (!a.hasWallet) a.net += t.net || 0;
+    if (String(t.created_at || "") > a.last) a.last = t.created_at || "";
+    if (known.has(String(t.project_id ?? ""))) continue;
+    const g = stray.get(agent);
+    if (g) g.push(t); else stray.set(agent, [t]);
+  }
+  for (const a of accounts.values()) {
+    a.projects.sort((x, y) => String(y.updated_at || y.created_at || "").localeCompare(String(x.updated_at || x.created_at || "")) || String(y.id).localeCompare(String(x.id)));
+    for (const p of a.projects) {
+      const stamp = String(p.updated_at || p.created_at || "");
+      if (stamp > a.last) a.last = stamp;
+    }
+    a.stray = stray.get(a.agent) || [];
   }
   /* 排序控件已删:固定按「最近有活的在前」(同一时刻按账户名),选行稳定 */
   return Array.from(accounts.values()).sort(
@@ -563,15 +649,20 @@ function findAccount(agent) {
   return accountList().find((x) => x.agent === agent) || null;
 }
 function projectsOf(account) {
-  return (account ? account.projects : []).slice().sort(
-    (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) ||
-      String(b.id).localeCompare(String(a.id)));
+  return account ? account.projects : [];
 }
-/* 左栏只标账户:开着某个项目时高亮的仍是它所属的那个账户行 */
+function strayTasksOf(account) {
+  return account ? account.stray : [];
+}
+/* 左栏只标账户:开着某个项目/任务时高亮的仍是它所属的那个账户行 */
 function currentRailScope() {
   const kind = scopeKind(scope);
   if (kind === "all") return "all";
   if (kind === "acct") return acctScope(scopeAgent(scope));
+  if (kind === "project") {
+    const p = findProject(scopeProjectId(scope));
+    return p ? acctScope(p.agent) : "all";
+  }
   const task = findTask(scopeTaskId(scope));
   return task && task.assignee ? acctScope(task.assignee) : "all";
 }
@@ -596,7 +687,7 @@ function totalsForScope(s) {
       const income = w.total_earned || 0, balance = w.balance || 0;
       return { income, fines: Math.max(0, income - balance), net: balance, exact: true };
     }
-    /* 没有钱包行时退回到项目净额:入账取正项、罚款取负项(净额仍自洽) */
+    /* 没有钱包行时退回到任务净额:入账取正项、罚款取负项(净额仍自洽) */
     let income = 0, fines = 0;
     for (const t of taskList()) {
       if (t.assignee !== scopeAgent(s)) continue;
@@ -605,7 +696,17 @@ function totalsForScope(s) {
     }
     return { income, fines, net: income - fines, exact: false };
   }
-  /* 单个项目:用该项目自己的流水正负分拆 */
+  if (kind === "project") {
+    const pid = scopeProjectId(s);
+    let income = 0, fines = 0;
+    for (const t of taskList()) {
+      if (String(t.project_id) !== String(pid)) continue;
+      const v = t.net || 0;
+      if (v > 0) income += v; else fines -= v;
+    }
+    return { income, fines, net: income - fines, exact: true };
+  }
+  /* 单个任务:用该任务自己的流水正负分拆 */
   const entries = (detail && detail.entries) || [];
   let income = 0, fines = 0, net = 0;
   for (const e of entries) {
@@ -717,7 +818,11 @@ async function setScope(next) {
   scope = normalizeScope(next);
   detail = null;
   editingEntry = null;
-  if (scopeKind(scope) === "task") {
+  if (scopeKind(scope) === "project") {
+    if (!findProject(scopeProjectId(scope))) {
+      scope = "all";
+    }
+  } else if (scopeKind(scope) === "task") {
     if (!findTask(scopeTaskId(scope))) {
       scope = "all";
     } else {
@@ -740,19 +845,25 @@ function renderScopeHead() {
   const isAll = kind === "all";
   const task = kind === "task" ? findTask(scopeTaskId(scope)) : null;
   const acct = kind === "acct" ? findAccount(scopeAgent(scope)) : null;
+  const project = kind === "project" ? findProject(scopeProjectId(scope)) : null;
   const totals = totalsForScope(scope);
 
   $("#scopeKicker").textContent = isAll
     ? t("scopeAllKicker")
     : kind === "acct" ? t("scopeAcctKicker")
-    : t("scopeTaskKicker", { agent: task ? task.assignee || t("accountNone") : t("accountNone") });
+    : kind === "project"
+      ? t("scopeProjectKicker", { agent: project ? project.agent || t("accountNone") : t("accountNone") })
+      : t("scopeTaskKicker", { agent: task ? task.assignee || t("accountNone") : t("accountNone") });
   $("#scopeTitle").textContent = isAll
     ? t("scopeAllTitle")
     : kind === "acct" ? (acct ? acct.agent : t("accountMissing"))
-    : (task ? task.title || t("untitledProject") : t("projectMissing"));
+    : kind === "project"
+      ? (project ? projectDisplayName(project) : t("projectMissing"))
+      : (task ? task.title || t("untitledTask") : t("taskMissing"));
   $("#scopeLede").textContent = isAll
     ? t("scopeAllLede")
-    : kind === "acct" ? t("scopeAcctLede") : t("scopeTaskLede");
+    : kind === "acct" ? t("scopeAcctLede")
+    : kind === "project" ? t("scopeProjectLede") : t("scopeTaskLede");
 
   const bar = $("#splitBar");
   bar.innerHTML = "";
@@ -773,6 +884,7 @@ function renderScopeHead() {
   }
   $("#splitNote").textContent = isAll ? t("splitNoteAll")
     : kind === "acct" ? t("splitNoteAcct")
+    : kind === "project" ? t("splitNoteProject", { n: project ? project.entries || 0 : 0 })
     : t("splitNoteOne", { n: (detail && detail.entries ? detail.entries.length : 0) });
 }
 
@@ -848,45 +960,167 @@ function renderLedger() {
 
 /* ---------- 右栏:单个 AI 账户下的项目 ---------- */
 
-/* 账户视图里的项目行 = 可点的按钮,点进去才切到 task 范围 */
-function projectRow(p) {
-  const row = el("button", "row project-row");
+/* 可点行的通用外壳:账户视图的项目行与项目视图的任务行共用同一块面板语言。
+   行内只放主体 + 净额,日期/笔数走 title 下面的小字。 */
+function rowBtn(cls) {
+  const row = el("button", "row-btn " + cls);
   row.type = "button";
-  row.dataset.taskId = String(p.id);
+  return row;
+}
 
-  row.appendChild(el("span", "id", "#" + p.id));
-  row.appendChild(el("span", "cat", catLabel(p.category || "其他")));
+/* 项目行:显示名(未归组/未命名都有本地化文案)+ 会话 id + 任务数 + 最近活动 */
+function projectRow(p) {
+  const row = rowBtn("project-row");
+  row.dataset.projectId = String(p.id);
 
+  const name = projectDisplayName(p);
   const title = el("div", "title");
-  title.appendChild(el("span", "", p.title || t("untitledProject")));
+  title.appendChild(el("span", "", name));
   const bits = [];
-  bits.push((p.created_at || "").slice(0, 10));
-  bits.push(t("entriesN", { n: p.entries || 0 }));
-  if (p.submitted_at) bits.push(t("delivered"));
+  if (p.session) bits.push(t("sessionLabel") + " " + p.session);
+  bits.push(t("tasksInLabel", { n: p.task_count || 0 }));
+  bits.push((p.updated_at || p.created_at || "").slice(0, 10));
   title.appendChild(el("small", "", bits.join(" · ")));
   row.appendChild(title);
 
   row.appendChild(el("span", "money " + moneyClass(p.net || 0), signedMoney(p.net || 0)));
+  row.setAttribute("aria-label", t("openProjectAria", {
+    name,
+    n: p.task_count || 0,
+    net: money(p.net || 0),
+  }));
+  row.addEventListener("click", () => setScope(projectScope(p.id)));
+  return row;
+}
+
+/* 任务行:活本身,点进去才切到 task 范围(记账只在 task 视图里做)。
+   形参刻意叫 task —— 别叫 t,会盖掉全局的 i18n 取词函数。 */
+function taskRow(task) {
+  const row = rowBtn("task-row has-meta");
+  row.dataset.taskId = String(task.id);
+
+  row.appendChild(el("span", "id", "#" + task.id));
+  row.appendChild(el("span", "cat", catLabel(task.category || "其他")));
+
+  const title = el("div", "title");
+  title.appendChild(el("span", "", task.title || t("untitledTask")));
+  const bits = [];
+  bits.push((task.created_at || "").slice(0, 10));
+  bits.push(t("entriesN", { n: task.entries || 0 }));
+  if (task.submitted_at) bits.push(t("delivered"));
+  title.appendChild(el("small", "", bits.join(" · ")));
+  row.appendChild(title);
+
+  row.appendChild(el("span", "money " + moneyClass(task.net || 0), signedMoney(task.net || 0)));
   row.setAttribute("aria-label",
-    t("openProjectAria", { id: p.id, title: p.title || t("untitledProject"), net: money(p.net || 0) }));
+    t("openTaskAria", { id: task.id, title: task.title || t("untitledTask"), net: money(task.net || 0) }));
+  row.addEventListener("click", () => setScope(taskScope(task.id)));
   return row;
 }
 
 function renderAccount() {
   const box = $("#acctProjectRows");
+  const strayBox = $("#acctStrayRows");
+  const strayHead = $("#acctStrayHead");
   const acct = findAccount(scopeAgent(scope));
   const ps = projectsOf(acct);
+  const strays = strayTasksOf(acct);
   $("#acctProjectCount").textContent = t("acctProjectCount", { n: ps.length });
   box.innerHTML = "";
   if (!ps.length) {
     box.appendChild(el("div", "empty", acct ? t("acctNoProjects") : t("accountMissing")));
+  } else {
+    for (const p of ps) box.appendChild(projectRow(p));
+  }
+
+  /* 兜底段:任务指向的项目行不存在时列在这里,点它直接进任务视图。
+     文案挂在小标题上 —— section 本身只负责显隐,别拿它的 textContent 覆写。 */
+  strayBox.innerHTML = "";
+  if (strays.length) {
+    strayHead.hidden = false;
+    $("#unfiledTitle").textContent = t("unfiledHead", { n: strays.length });
+    for (const task of strays) strayBox.appendChild(taskRow(task));
+  } else {
+    strayHead.hidden = true;
+  }
+}
+
+/* ---------- 右栏:单个项目(一次会话的活) ---------- */
+
+function renderProject() {
+  const head = $("#projectHead");
+  head.innerHTML = "";
+  const p = findProject(scopeProjectId(scope));
+  const del = $("#delProjectGroup");
+  if (!p) {
+    del.disabled = true;
+    head.appendChild(el("div", "empty", t("projectMissing")));
+    $("#projectTaskRows").innerHTML = "";
+    $("#projectTaskCount").textContent = "";
     return;
   }
-  for (const p of ps) {
-    const row = projectRow(p);
-    row.addEventListener("click", () => setScope(taskScope(p.id)));
-    box.appendChild(row);
+
+  /* 回程路:项目所属的账户还在就回账户视图(左栏高亮跟着走),没了就回全量 */
+  const nav = el("div", "detail-nav");
+  const owner = p.agent ? findAccount(p.agent) : null;
+  const back = el("button", "btn btn-compact btn-ghost", "");
+  back.type = "button";
+  back.textContent = owner ? t("backToAcct", { agent: p.agent }) : t("backToAll");
+  back.addEventListener("click", () => setScope(owner ? acctScope(p.agent) : "all"));
+  nav.appendChild(back);
+  if (owner) {
+    const toAll = el("button", "btn btn-compact btn-ghost", t("backToAll"));
+    toAll.type = "button";
+    toAll.addEventListener("click", () => setScope("all"));
+    nav.appendChild(toAll);
   }
+  head.appendChild(nav);
+
+  const card = el("div", "review-card");
+  const main = el("div", "review-main");
+  const title = el("p", "review-title");
+  title.appendChild(el("span", "", projectDisplayName(p)));
+  if (p.session) title.appendChild(el("span", "review-cat", t("sessionLabel") + " " + p.session));
+  main.appendChild(title);
+
+  const meta = el("p", "meta");
+  meta.appendChild(el("span", "", t("openedBy") + " "));
+  meta.appendChild(el("b", "", p.agent || t("accountNone")));
+  if (p.created_at) {
+    meta.appendChild(el("span", "", " · " + t("openedAt") + " "));
+    meta.appendChild(el("b", "", p.created_at));
+  }
+  if (p.updated_at) {
+    meta.appendChild(el("span", "", " · " + t("lastActivity") + " "));
+    meta.appendChild(el("b", "", p.updated_at));
+  }
+  main.appendChild(meta);
+  card.appendChild(main);
+
+  const right = el("div", "");
+  const big = el("div", "money money-big " + moneyClass(p.net || 0));
+  big.dataset.splitKey = "net";
+  right.appendChild(big);
+  right.appendChild(el("div", "money-sub",
+    t("netLabel") + " (Σ) / " + t("tasksInLabel", { n: p.task_count || 0 })
+      + " / " + t("entriesInLabel", { n: p.entries || 0 })));
+  card.appendChild(right);
+  rollMoney(big, signedMoney(p.net || 0));
+  rollMoney($("#splitBar .split-num[data-split-key='net']"), signedMoney(totalsForScope(scope).net));
+  head.appendChild(card);
+
+  const box = $("#projectTaskRows");
+  const tasks = tasksOfProject(p.id).sort(
+    (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) ||
+      String(b.id).localeCompare(String(a.id)));
+  $("#projectTaskCount").textContent = t("projectTaskCount", { n: tasks.length });
+  box.innerHTML = "";
+  if (!tasks.length) {
+    box.appendChild(el("div", "empty", t("projectNoTasks")));
+  } else {
+    for (const task of tasks) box.appendChild(taskRow(task));
+  }
+  del.disabled = false;
 }
 
 /* 验收标准住在设置弹窗里(雇主侧配置,AI 侧用 MCP house_rules 读走)。
@@ -971,27 +1205,30 @@ function renderDetail() {
   head.innerHTML = "";
   if (!detail || !detail.task) {
     head.appendChild(el("div", "empty", t("projectMissing")));
-    $("#delProject").disabled = true;
+    $("#delTask").disabled = true;
     return;
   }
   const task = detail.task;
   const totals = totalsForScope(scope);
 
-  /* 回程路:账户还在就回它的账户视图(左栏高亮跟着走),账户没了就回全量视图 */
+  /* 回程路:项目还在就先给「回项目」,账户还在给「回账户」,都没了给「回全部」 */
   const nav = el("div", "detail-nav");
   const owner = task.assignee;
   const ownerLive = owner ? findAccount(owner) : null;
+  const proj = task.project_id ? findProject(task.project_id) : null;
   const back = el("button", "btn btn-compact btn-ghost", "");
   back.type = "button";
-  back.textContent = ownerLive ? t("backToAcct", { agent: owner }) : t("backToAll");
-  back.addEventListener("click", () => setScope(ownerLive ? acctScope(owner) : "all"));
-  nav.appendChild(back);
-  if (ownerLive) {
-    const toAll = el("button", "btn btn-compact btn-ghost", t("backToAll"));
-    toAll.type = "button";
-    toAll.addEventListener("click", () => setScope("all"));
-    nav.appendChild(toAll);
+  if (proj) {
+    back.textContent = t("backToProject", { name: projectDisplayName(proj) });
+    back.addEventListener("click", () => setScope(projectScope(proj.id)));
+  } else if (ownerLive) {
+    back.textContent = t("backToAcct", { agent: owner });
+    back.addEventListener("click", () => setScope(acctScope(owner)));
+  } else {
+    back.textContent = t("backToAll");
+    back.addEventListener("click", () => setScope("all"));
   }
+  nav.appendChild(back);
   head.appendChild(nav);
 
   const card = el("div", "review-card");
@@ -1048,7 +1285,7 @@ function renderDetail() {
   if (Number(form.dataset.taskId) !== task.id) entryTags.clear();
   form.dataset.taskId = task.id;
   form.hidden = false;
-  $("#delProject").disabled = false;
+  $("#delTask").disabled = false;
   buildEntryTagPicker();
 }
 
@@ -1201,15 +1438,30 @@ async function deleteEntry(e) {
   render();
 }
 
-async function deleteProject() {
+async function deleteTask() {
   const task = detail && detail.task;
   if (!task) return;
-  if (!window.confirm(t("confirmDeleteProject", { id: task.id, title: task.title || "", amt: money(detail.net) }))) return;
-  const data = await postJSON("/api/project/delete", { task_id: task.id }, null, "");
+  if (!window.confirm(t("confirmDeleteTask", { id: task.id, title: task.title || "", amt: money(detail.net) }))) return;
+  const data = await postJSON("/api/task/delete", { task_id: task.id }, null, "");
   if (!data) return;
-  toast(t("projectDeleted", { id: task.id }));
-  /* 删完回到它所属的账户;账户整个没了就退回「全部」(setScope 会兜底) */
-  await setScope(task.assignee ? acctScope(task.assignee) : "all");
+  toast(t("taskDeleted", { id: task.id }));
+  /* 删完回到它所属的项目;项目整个没了就退回账户,账户也没了就退回「全部」
+     (setScope 会兜底,所以这里不用自己判断是否存在) */
+  await setScope(task.project_id ? projectScope(task.project_id)
+    : task.assignee ? acctScope(task.assignee) : "all");
+}
+
+/* 删整个项目 = 连它名下所有任务一起删,余额按流水回滚。
+   这是不可逆操作,所以先算好「几个任务、多少钱」写进确认文案里。 */
+async function deleteProjectGroup() {
+  const p = findProject(scopeProjectId(scope));
+  if (!p) return;
+  if (!window.confirm(t("confirmDeleteProject", { n: p.task_count || 0, amt: money(p.net || 0) }))) return;
+  const data = await postJSON("/api/project/delete", { project_id: p.id }, null, "");
+  if (!data) return;
+  toast(t("projectGroupDeleted", { n: data.tasks || 0 }));
+  /* 项目没了,唯一还活着的上级是它的账户 —— 账户也没了就退全部 */
+  await setScope(p.agent ? acctScope(p.agent) : "all");
 }
 
 /* ---------- 数据加载 ---------- */
@@ -1223,7 +1475,7 @@ function authHeaders() {
 }
 
 async function loadDetail(taskId) {
-  const r = await fetch("/api/project/" + taskId, { headers: authHeaders() });
+  const r = await fetch("/api/task/" + taskId, { headers: authHeaders() });
   const data = await r.json().catch(() => ({}));
   if (r.status === 401) { showLocked(data.error); return; }
   if (!r.ok || data.ok === false) throw new Error(data.error || "HTTP " + r.status);
@@ -1293,12 +1545,15 @@ function render() {
   const kind = scopeKind(scope);
   $("#scopeAll").hidden = kind !== "all";
   $("#scopeAcct").hidden = kind !== "acct";
+  $("#scopeProject").hidden = kind !== "project";
   $("#scopeOne").hidden = kind !== "task";
   if (kind === "all") {
     renderRank();
     renderLedger();
   } else if (kind === "acct") {
     renderAccount();
+  } else if (kind === "project") {
+    renderProject();
   } else {
     renderDetail();
     renderEntries();
@@ -1584,11 +1839,17 @@ function toast(msg, isErr) {
 function setupRail() {
   $("#rail").addEventListener("click", (ev) => {
     const row = ev.target.closest(".rail-row");
-    if (!row) return;
-    setScope(row.dataset.scope || "all");
+    if (row) setScope(row.dataset.scope || "all");
   });
   $("#rail").addEventListener("keydown", railKeyboard);
   /* 左栏只有账户行一种可点的东西:行内不再有搜索框和排序段,所以这里不再挂那些监听 */
+}
+
+/* 危险区:删单个任务(#delTask,任务视图)与删整个项目(#delProjectGroup,项目视图)。
+   两个都是资金敏感的不可逆操作,确认文案里必须带上金额 —— 所以每次都要现取现算。 */
+function setupDanger() {
+  $("#delTask").addEventListener("click", deleteTask);
+  $("#delProjectGroup").addEventListener("click", deleteProjectGroup);
 }
 
 function setupPolling() {
@@ -1606,6 +1867,7 @@ function setupPolling() {
 applyLang();
 setupRail();
 setupEntryForm();
+setupDanger();
 setupTheme();
 setupLang();
 setupSettings();

@@ -13,7 +13,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import security
+from . import __version__, security
 from .core import AImoney, CoreError, SETTLE_TAGS
 from .security import AuthError
 
@@ -47,7 +47,8 @@ def state_payload(m: AImoney) -> dict:
         " ORDER BY id DESC LIMIT 10")
     audit = m.audit()
     return {
-        "tasks": m.projects(page=None)["tasks"],  # 带净额/笔数/交活留痕,前端分页
+        "tasks": m.task_accounts(page=None)["tasks"],  # 带净额/笔数/交活留痕/项目名,前端分页
+        "projects": m.project_groups(),               # 按最近活动排序的项目列表(含任务数/净收入)
         "wallets": wallets,
         "board": m.task_board(None, 5),
         "ledger": [dict(r) for r in rows],
@@ -109,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         route = self.path.split("?")[0]
         if route == "/health":   # 存活探测:不碰库、不验密钥
-            self._json(200, {"ok": True, "name": "aimoney", "version": "0.1.0"})
+            self._json(200, {"ok": True, "name": "aimoney", "version": __version__})
         elif route == "/api/state":
             if not self._require_key():
                 return
@@ -117,12 +118,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, state_payload(self.m))
             except Exception as e:  # 数据层异常也要给前端可读信息
                 self._json(500, {"error": str(e)})
-        elif route.startswith("/api/project/"):
+        elif route.startswith("/api/task/"):
             if not self._require_key():
                 return
             try:
                 task_id = int(route.rsplit("/", 1)[1])
-                self._json(200, self.m.project_detail(task_id))
+                self._json(200, self.m.task_detail(task_id))
+            except ValueError:
+                self._json(400, {"error": "任务编号格式不对"})
+            except CoreError as e:
+                self._json(404, {"error": str(e)})
+            except Exception as e:
+                self._json(500, {"error": str(e)})
+        elif route.startswith("/api/project/"):
+            if not self._require_key():
+                return
+            try:
+                project_id = int(route.rsplit("/", 1)[1])
+                self._json(200, self.m.get_project_detail(project_id))
             except ValueError:
                 self._json(400, {"error": "项目编号格式不对"})
             except CoreError as e:
@@ -139,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         route = self.path.split("?")[0]
         allowed = ("/api/settle", "/api/entry/edit", "/api/entry/delete",
-                   "/api/project/delete", "/api/rules")
+                   "/api/task/delete", "/api/project/delete", "/api/rules")
         if route not in allowed:
             self._json(404, {"error": "not found"})
             return
@@ -165,11 +178,13 @@ class Handler(BaseHTTPRequestHandler):
                     str(body.get("note") or ""), "web-boss", tags=body.get("tags"))
             elif route == "/api/entry/delete":
                 result = self.m.delete_entry(int(body["ledger_id"]))
+            elif route == "/api/task/delete":
+                result = self.m.delete_task(int(body["task_id"]))
+            elif route == "/api/project/delete":
+                result = self.m.delete_project(int(body["project_id"]))
             elif route == "/api/rules":
                 text = self.m.set_house_rules(str(body.get("text") or ""))
                 result = {"house_rules": text, "cleared": not text}
-            else:  # /api/project/delete
-                result = self.m.delete_task(int(body["task_id"]))
             self._json(200, result)
         except (KeyError, ValueError, TypeError):
             self._json(400, {"error": "请求字段缺失或格式不对:检查 task_id/amount_fen/ledger_id。"})
