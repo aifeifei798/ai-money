@@ -1,7 +1,7 @@
 """命令行入口:agent 侧(无密钥)与雇主侧(需密钥)分开。
 
     # agent 侧(无密钥)
-    aimoney start / status / list / projects / finish / retro / rules / settlements / history / board
+    aimoney start / status / list / projects / task-move / finish / retro / rules / settlements / history / board
 
     # 雇主侧(资金操作,必须持密钥)
     aimoney settle / entry-edit / entry-del / task-del / project-del / wallet-del / adjust / audit / serve
@@ -131,6 +131,33 @@ def cmd_finish(a):
     else:
         print("账户还没有流水 —— 等雇主记账:干好了 + 工资,干砸了 − 罚款")
     print("→ 下一步:让雇主 settle,之后 aimoney settlements 领工资条")
+
+
+def cmd_task_move(a):
+    """把已有任务改挂到某个 session/项目下 —— 纯元数据,不动钱、不动净额。
+
+    agent 只能挪自己名下的活;雇主带正确密钥(--key)可代改别人的活。
+    没传 session 的散活想改名,传 --session "" --project "新名"。
+    """
+    if a.session is None and a.project is None:
+        die("改挂项目至少要传 --session 或 --project 之一")
+    raw = getattr(a, "key", None)
+    employer = False
+    if raw:
+        try:
+            security.verify(raw)
+            employer = True
+        except AuthError as e:
+            die(f"{e}(改挂项目不动钱;不带密钥也能挪【自己】名下的活)", 2)
+    m = AImoney(a.db)
+    # 雇主侧不传 agent(可代改别人的活);agent 侧传自己,core 挡住别人的账户
+    r = m.set_scope(a.task_id, session=a.session, project=a.project,
+                    agent=None if employer else _agent(a))
+    p = m.get_project_detail(r["task"]["project_id"])["project"]
+    name = p["name"] or ("未命名" if p["session"] else "未归组")
+    print(f"📁 任务 #{a.task_id} 已改挂到项目 #{r['task']['project_id']}"
+          f"「{name}」 session={p['session'] or '(未归组)'}"
+          f" · 钱没动,净额仍 {fmt(r['net'])}({r['entries']} 笔)")
 
 
 def cmd_retro(a):
@@ -359,6 +386,14 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("projects", parents=[common],
                        help="项目(会话)分组列表:按最近活动排序,带任务数/净收入")
     c.set_defaults(fn=cmd_projects)
+    c = sub.add_parser("task-move", parents=[common],
+                       help="改挂项目(不动钱):把已有任务挂到 session/项目下;"
+                            "只能挪自己的活,雇主带 --key 可代改")
+    c.add_argument("task_id", type=int, help="任务编号")
+    c.add_argument("--session", default=None,
+                   help="要挂到哪个会话;传 \"\" 表示未归组桶")
+    c.add_argument("--project", default=None, help="项目显示名(不传保留现有名字)")
+    c.set_defaults(fn=cmd_task_move)
     c = sub.add_parser("finish", parents=[common],
                        help="交活留痕:写自述/交付物/自评(不动钱、不动状态)")
     c.add_argument("task_id", type=int, help="start 输出里的账户编号")

@@ -200,6 +200,78 @@ class CliTest(unittest.TestCase):
         self.assertEqual([t["id"] for t in m.task_accounts(page=None)["tasks"]], [3])
         self.assertTrue(m.audit()["ok"])
 
+    def test_task_move_refiles_own_task_without_touching_money(self):
+        """改挂是元数据操作:不带密钥也能挪自己的活,钱与封条不受影响。"""
+        t = run(["--db", str(self.db), "start", "--agent", "bot",
+                 "--title", "忘了归组", "--bounty", "100"])[0]
+        self.assertIn("已开工", t)
+        run(["--key", KEY, "--db", str(self.db), "settle", "1", "+60"])
+        saved = os.environ["AIMONEY_ADMIN_KEY"]
+        os.environ["AIMONEY_ADMIN_KEY"] = ""
+        try:
+            out, code = run(["--db", str(self.db), "--agent", "bot",
+                             "task-move", "1", "--session", "ses-m", "--project", "归回来"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("已改挂到项目", out)
+            self.assertIn("归回来", out)
+            self.assertIn("钱没动", out)
+        finally:
+            os.environ["AIMONEY_ADMIN_KEY"] = saved
+
+        m = AImoney(self.db)
+        self.assertEqual(m.wallet("bot")["balance"], 6000)
+        self.assertEqual(m.task(1)["project_id"], 2)      # #2 是新建的 ses-m 项目
+        groups = m.project_groups()
+        # 未归组桶 #1 被掏空后顺手删掉了,只剩新项目
+        self.assertEqual([(g["id"], g["session"], g["name"]) for g in groups],
+                         [(2, "ses-m", "归回来")])
+        self.assertTrue(m.audit()["ok"])
+
+    def test_task_move_needs_one_target_and_rejects_foreign_tasks(self):
+        run(["--db", str(self.db), "start", "--agent", "bot", "--title", "甲",
+             "--bounty", "100", "--session", "s-a"])
+        run(["--db", str(self.db), "start", "--agent", "other", "--title", "乙",
+             "--bounty", "100", "--session", "s-b"])
+
+        saved = os.environ["AIMONEY_ADMIN_KEY"]
+        os.environ["AIMONEY_ADMIN_KEY"] = ""
+        try:
+            out, code = run(["--db", str(self.db), "--agent", "bot", "task-move", "1"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("--session", out)
+            self.assertEqual(AImoney(self.db).task(1)["project_id"], 1)   # 没改
+
+            out, code = run(["--db", str(self.db), "--agent", "bot",
+                             "task-move", "2", "--session", "s-a"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("只能挪自己的活", out)
+            self.assertIn("--key", out)
+            self.assertEqual(AImoney(self.db).task(2)["project_id"], 2)   # 别人的活没被动
+
+            # 密钥给了但不对:直接报错,不当匿名 agent 放过
+            out, code = run(["--key", "wrong-key", "--db", str(self.db),
+                             "--agent", "bot", "task-move", "1", "--session", "s-a"])
+            self.assertEqual(code, 2, out)
+            self.assertIn("不匹配", out)
+        finally:
+            os.environ["AIMONEY_ADMIN_KEY"] = saved
+
+        # 雇主带正确密钥可代改别人的活 —— 但项目键是 (agent, session),
+        # 所以 other 的活挂进 s-a 会开一条它自己的新项目,不会并进 bot 的 #1
+        out, code = run(["--key", KEY, "--db", str(self.db),
+                        "task-move", "2", "--session", "s-a"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("已改挂到项目 #3", out)
+        self.assertIn("session=s-a", out)
+        self.assertEqual(AImoney(self.db).task(2)["project_id"], 3)
+        groups = AImoney(self.db).project_groups()
+        self.assertEqual({(g["agent"], g["session"]) for g in groups},
+                         {("bot", "s-a"), ("other", "s-a")})
+
+        out, _ = run(["--key", KEY, "--db", str(self.db), "task-move", "999",
+                      "--session", "s-a"])
+        self.assertIn("不存在", out)
+
     def test_del_commands_need_key_and_reject_unknown_ids(self):
         run(["--db", str(self.db), "start", "--agent", "bot", "--title", "留着",
              "--bounty", "100", "--session", "s1"])

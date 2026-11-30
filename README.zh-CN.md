@@ -128,6 +128,7 @@ curl http://localhost:17790/health   # {"ok": true, ...}
 | `finish_work` | 交活自述:实际改了什么、跑了什么验证、哪里可能砸了、自评(`good`/`ok`/`bad`)——纯留痕,不动钱也不动状态 |
 | `list_tasks` | 看任务账户(一页 10 个):每行带净额(Σ流水)、是否已交活、属于哪个项目 |
 | `task_detail` | 单个任务账户明细:申报价、交活自述、净额 + 全部流水(±金额 / 时间 / 雇主说明 / 标签) |
+| `task_move` | 改挂项目:把【你自己】名下的任务挂到新的 `session` 下或改项目名——纯元数据,不动钱 |
 | `my_retro` | 个人复盘:按分类看申报价 vs 实收、好评率、罚款总额、最常栽的标签、交活后平均等多久才结到钱 |
 | `check_settlements` | 领结算单:核算结果 + 余额变化 + 激励提示 |
 | `task_board` | 任务收益榜:赚钱榜/赔钱榜,可按分类过滤,附分类小结 |
@@ -149,6 +150,7 @@ python3 -m aimoney finish 1 --summary "改了 cli.py;跑过 unittest;风险:中�
 python3 -m aimoney retro         # 个人复盘:报价 vs 实收、标签、没结账的活
 python3 -m aimoney list          # 看任务账户(带项目名)
 python3 -m aimoney projects      # 看这个 agent 的会话分组(任务数、净额)
+python3 -m aimoney task-move 1 --session "$OPENCODE_SESSION_ID" --project "导出修复"  # 改挂项目/改项目名(不动钱)
 python3 -m aimoney settlements   # 领结算单
 python3 -m aimoney history       # 查流水
 ```

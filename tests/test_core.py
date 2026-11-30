@@ -710,6 +710,58 @@ class ProjectTest(unittest.TestCase):
             self.m.delete_project(42)
         self.assertIn("task-del", str(cm.exception))
 
+    def test_set_scope_refiles_without_touching_money(self):
+        """改挂:只动元数据。钱、净额、封条都不变;session 为空即挂回未归组。"""
+        stray = self.m.start_work("coder", "忘了传 session", 10000)
+        self.m.settle_task(stray["id"], 8000)
+        before = self.m.task_detail(stray["id"])
+
+        r = self.m.set_scope(stray["id"], session="ses-fix", project="补挂回来")
+        self.assertNotEqual(r["task"]["project_id"], stray["project_id"])
+        self.assertEqual(r["net"], before["net"])          # 钱纹丝不动
+        self.assertEqual(r["entries"], before["entries"])
+        p = self.m.get_project_detail(r["task"]["project_id"])["project"]
+        self.assertEqual(p["agent"], "coder")
+        self.assertEqual(p["session"], "ses-fix")
+        self.assertEqual(p["name"], "补挂回来")
+        self.assertTrue(self.m.store.verify_seal())
+        self.assertTrue(self.m.audit()["ok"])
+
+        # 只改名不换会话:项目 id 不变
+        r2 = self.m.set_scope(stray["id"], project="名字再改一次")
+        self.assertEqual(r2["task"]["project_id"], r["task"]["project_id"])
+        self.assertEqual(self.m.get_project_detail(r["task"]["project_id"])["project"]["name"],
+                         "名字再改一次")
+
+        # 挂回未归组桶(session=""):被掏空的老项目顺手删掉,不该留下空壳
+        r3 = self.m.set_scope(stray["id"], session="")
+        self.assertEqual(self.m.get_project_detail(r3["task"]["project_id"])["project"]["session"], "")
+        self.assertIsNone(self.m.store.q1("SELECT id FROM projects WHERE id=?",
+                                          (r["task"]["project_id"],)))
+
+        with self.assertRaises(CoreError):
+            self.m.set_scope(stray["id"])                  # 两个都没传
+        with self.assertRaises(CoreError):
+            self.m.set_scope(4242, session="ses-x")        # 任务不存在
+
+    def test_set_scope_agent_param_locks_other_agents_tasks(self):
+        """归属校验落在 core:AI 侧传自己的身份,只能挪名下;雇主侧不传即可代改。"""
+        mine = self.m.start_work("coder", "自己的活", 10000)
+        theirs = self.m.start_work("other", "别人的活", 10000)
+
+        with self.assertRaises(CoreError) as cm:
+            self.m.set_scope(theirs["id"], session="ses-x", agent="coder")
+        self.assertIn("只能挪自己的活", str(cm.exception))
+        self.assertEqual(self.m.task(theirs["id"])["project_id"], theirs["project_id"])
+
+        # 雇主侧(agent=None)能代改别人的活,且挂的是别人的 agent+session
+        r = self.m.set_scope(theirs["id"], session="ses-x")
+        self.assertEqual(r["task"]["assignee"], "other")
+        p = self.m.get_project_detail(r["task"]["project_id"])["project"]
+        self.assertEqual(p["agent"], "other")
+        self.assertEqual(p["session"], "ses-x")
+        self.assertEqual(self.m.task(mine["id"])["project_id"], mine["project_id"])
+
     def test_projects_alias_still_works(self):
         """老调用方还在用 projects();它是 task_accounts 的类级别别名。"""
         self.m.start_work("coder", "别名检查", 10000)

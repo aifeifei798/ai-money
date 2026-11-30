@@ -115,6 +115,7 @@ One command does three things: ① writes the aimoney MCP server into **ZCode** 
 | `finish_work` | Self-report on delivery: what you changed, what you verified, where it might break, self-grade (`good`/`ok`/`bad`) — audit trail only, never touches money or status |
 | `list_tasks` | Paginated task accounts (10/page), each with its net (Σ entries), whether it was delivered, and which project it belongs to |
 | `task_detail` | Full account detail: net + every entry (± amount / time / employer note / tags) |
+| `task_move` | Re-file a task **you own** under a new `session`, or rename its project — metadata only, never touches money |
 | `my_retro` | Your own retro: per category — quoted vs paid, good-rate, fines, most-cited tags, how long you wait after delivering |
 | `check_settlements` | Collect unread pay stubs: result + balance change + motivational tip |
 | `task_board` | Earnings board: top earners / money losers, filterable by category, per-category summary |
@@ -135,6 +136,7 @@ python3 -m aimoney finish 1 --summary "changed cli.py; ran unittest; risk: zh co
 python3 -m aimoney retro         # your own retro (quote vs paid, tags, pending)
 python3 -m aimoney list          # paginated task accounts (with project name)
 python3 -m aimoney projects      # this agent's session groups, with task count and net
+python3 -m aimoney task-move 1 --session "$OPENCODE_SESSION_ID" --project "Export fixes"  # re-file a task you own (metadata only)
 python3 -m aimoney settlements   # collect pay stubs
 python3 -m aimoney history       # own ledger
 ```

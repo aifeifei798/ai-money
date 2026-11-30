@@ -318,6 +318,55 @@ class McpSmokeTest(unittest.TestCase):
         self.assertFalse(err, text)
         self.assertIn("三级账户结构改造", text)
 
+    def test_task_move_refiles_own_task_without_money(self):
+        """改挂只动元数据:AI 能补挂自己的活、动不了别人的,钱与封条纹丝不动。"""
+        from aimoney.core import AImoney
+        m = AImoney(self.db)
+
+        text, err = self.call_tool("start_work",
+                                   {"title": "忘了传 session 的活", "bounty": "200",
+                                    "category": "功能"})
+        self.assertFalse(err, text)
+        tid = int(text.split("#")[1].split()[0])
+        m.settle_task(tid, 500, note="先结一半")
+        bal0 = m.wallet("coder-1")["balance"]
+        entries0 = len(m.history("coder-1"))
+        unfiled = m.task(tid)["project_id"]
+
+        text, err = self.call_tool("task_move",
+                                   {"task_id": tid, "session": "ses-m",
+                                    "project": "补挂回来"})
+        self.assertFalse(err, text)
+        self.assertIn("已改挂到项目", text)
+        self.assertIn("补挂回来", text)
+        self.assertIn("钱没动", text)
+
+        t = m.task(tid)
+        self.assertNotEqual(t["project_id"], unfiled)
+        p = m.get_project_detail(t["project_id"])["project"]
+        self.assertEqual(p["agent"], "coder-1")
+        self.assertEqual(p["session"], "ses-m")
+        self.assertEqual(p["name"], "补挂回来")
+        # 钱与封条没被动过
+        self.assertEqual(m.wallet("coder-1")["balance"], bal0)
+        self.assertEqual(len(m.history("coder-1")), entries0)
+        self.assertTrue(m.audit()["ok"])
+
+        # 没给目标 → 拒
+        text, err = self.call_tool("task_move", {"task_id": tid})
+        self.assertTrue(err)
+        self.assertIn("至少要传", text)
+
+        # 别人的活挪不动:身份取 server 启动时的 agent,不接受参数伪造
+        text, _ = self.call_as("other-bot", "start_work",
+                               {"title": "别人的活", "bounty": "300", "session": "ses-o"})
+        other_id = int(text.split("#")[1].split()[0])
+        other_pid = m.task(other_id)["project_id"]
+        text, err = self.call_tool("task_move", {"task_id": other_id, "session": "ses-m"})
+        self.assertTrue(err)
+        self.assertIn("只能挪自己的活", text)
+        self.assertEqual(m.task(other_id)["project_id"], other_pid)
+
     def test_unknown_tool_and_business_error(self):
         self.send({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                    "params": {"name": "settle", "arguments": {}}})

@@ -52,7 +52,8 @@ SERVER_INSTRUCTIONS = (
     "7. 雇主可能写了验收标准:调 house_rules 读它,照着做能少被罚款。\n"
     "8. 同一会话里的活归同一个项目:start_work 传 session 为你的会话 id"
     "(OpenCode 的 $OPENCODE_SESSION_ID / ZCode 的同类环境变量)+ project 为"
-    "这次工作流名,同 session 的活自动聚在一起,方便雇主按会话看账。\n"
+    "这次工作流名,同 session 的活自动聚在一起,方便雇主按会话看账;"
+    "忘了传或起错名就调 task_move 补挂(不动钱,只能挪你自己的活)。\n"
 )
 
 
@@ -181,6 +182,28 @@ TOOLS = [
             "required": ["task_id"],
         },
         "annotations": {"readOnlyHint": True, "destructiveHint": False,
+                        "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "task_move",
+        "description": (
+            "【补挂/改名时调】改挂项目(纯元数据,不动钱、不动状态):把【你自己】"
+            "名下的某个任务挂到新的 session 下,或改它的项目显示名。start_work 忘了"
+            "传 session、或这次工作流名字起错了,用这个补救。session 传你的会话 id"
+            "(如 $OPENCODE_SESSION_ID);不传只改名,project 不传则保留现有项目名。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "integer", "description": "要改挂的任务编号"},
+                "session": {"type": "string",
+                            "description": "目标会话 id($OPENCODE_SESSION_ID 之类);"
+                                          "传 \"\" 表示挂回未归组桶"},
+                "project": {"type": "string",
+                            "description": "项目显示名(一句话),不传则保留现有名字"},
+            },
+            "required": ["task_id"],
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False,
                         "idempotentHint": True, "openWorldHint": False},
     },
     {
@@ -367,6 +390,16 @@ class AgentServer:
             lines.append(detail)
         return "\n".join(lines)
 
+    def t_task_move(self, args: dict) -> str:
+        r = self.m.set_scope(int(args["task_id"]), session=args.get("session"),
+                             project=args.get("project"), agent=self.agent)
+        t = r["task"]
+        p = self.m.get_project_detail(t["project_id"])["project"]
+        name = p["name"] or ("未命名" if p["session"] else "未归组")
+        return (f"📁 任务 #{t['id']} 已改挂到项目 #{t['project_id']}「{name}」"
+                f" session={p['session'] or '(未归组)'} · 钱没动,"
+                f"净额仍 {fmt(r['net'])}({r['entries']} 笔)")
+
     def t_check_settlements(self, args: dict) -> str:
         bodies = self.m.check_settlements(self.agent)
         if not bodies:
@@ -396,6 +429,7 @@ class AgentServer:
         "house_rules": t_house_rules,
         "list_tasks": t_list_tasks,
         "task_detail": t_task_detail,
+        "task_move": t_task_move,
         "task_board": t_task_board,
         "wallet_history": t_wallet_history,
     }

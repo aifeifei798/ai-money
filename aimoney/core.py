@@ -223,33 +223,48 @@ class AImoney:
             task_id = cur.lastrowid
         return self.task(task_id)
 
-    def set_scope(self, task_id: int, session=None, project=None) -> dict:
-        """把某个已有任务改挂到 session/项目下(雇主纠错用,不动钱)。
+    def set_scope(self, task_id: int, session=None, project=None,
+                  agent: str | None = None) -> dict:
+        """把某个已有任务改挂到 session/项目下 —— 纯元数据,不动钱、不动 status。
 
         老库回填、AI 忘了传 session、或雇主想重新归组都走这里:按
         agent + session upsert 项目,再改 tasks.project_id。
         session 不传就原样不动;project 不传则保留已有项目名。
+        项目键是 (agent, session),所以别人的活换会话会开它自己的新项目;
+        被掏空的老项目顺手删掉(空分组只是噪音)。
+        agent 是「谁在改」:AI 侧(MCP/不带密钥的 CLI)传自己的身份,只能挪
+        名下的活;雇主侧不传(agent=None),可以代改任何人的活。
         """
         task = self.task(task_id)
         if task is None:
             raise CoreError(f"任务 #{task_id} 不存在")
-        agent = task["assignee"]
-        if not agent:
+        owner = task["assignee"]
+        if not owner:
             raise CoreError(f"任务 #{task_id} 还没有指派 agent,不能归项目")
+        if agent is not None and owner != agent:
+            raise CoreError(
+                f"任务 #{task_id} 归 {owner},只能挪自己的活 —— 改别人的活要在雇主侧做"
+                "(CLI 带 --key,或在记账台上改)")
         with self.store.tx() as conn:
-            pid = task["project_id"]
+            old_pid = pid = task["project_id"]
             if session is None and project is None:
                 raise CoreError("改挂项目至少要传 session 或 project 之一")
             if session is not None:
-                pid = self._upsert_project(conn, agent, session, project)
+                pid = self._upsert_project(conn, owner, session, project)
             elif project is not None:
-                cur = self.store.q1("SELECT * FROM projects WHERE id=?", (pid,)) if pid else None
+                cur = conn.execute("SELECT id FROM projects WHERE id=?", (pid,)).fetchone()
                 if cur is not None:
                     conn.execute("UPDATE projects SET name=?, updated_at=? WHERE id=?",
                                  (_norm_project(project), now(), pid))
                 else:
-                    pid = self._upsert_project(conn, agent, None, project)
+                    pid = self._upsert_project(conn, owner, None, project)
             conn.execute("UPDATE tasks SET project_id=? WHERE id=?", (pid, task_id))
+            # 老项目被掏空了顺手删掉:空分组只是噪音,它不持钱,封条也不含它
+            if pid != old_pid and conn.execute(
+                    "SELECT 1 FROM projects WHERE id=?", (old_pid,)).fetchone():
+                if not conn.execute("SELECT 1 FROM tasks WHERE project_id=?",
+                                    (old_pid,)).fetchone():
+                    conn.execute("DELETE FROM projects WHERE id=?", (old_pid,))
         return self.task_detail(task_id)
 
     def settle_task(self, task_id: int, amount_fen: int, note: str = "",
