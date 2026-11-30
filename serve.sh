@@ -59,11 +59,12 @@ systemd_active() {
   [[ "$(systemctl --user is-active aimoney.service 2>/dev/null)" == "active" ]]
 }
 
-health() {  # 探测 /api/state,输出 HTTP 码,000 为不可达
+health() {  # 探测 /health(开放存活端点,不碰库不验密钥),输出 HTTP 码,000 为不可达。
+  # 曾经探 /api/state:记账台收紧后没有密钥就 401,状态页把在跑的实例报成"未运行"。
   "$PYTHON" - "$1" <<'PYEOF'
 import sys, urllib.request
 try:
-    r = urllib.request.urlopen("http://127.0.0.1:%s/api/state" % sys.argv[1], timeout=2)
+    r = urllib.request.urlopen("http://127.0.0.1:%s/health" % sys.argv[1], timeout=2)
     print(r.status)
 except Exception:
     print("000")
