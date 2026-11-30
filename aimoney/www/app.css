@@ -629,7 +629,8 @@ a {
 
 .field input,
 .field textarea,
-select {
+select,
+#rulesText {
   width: 100%;
   min-height: 44px;
   padding: var(--space-2) var(--space-3);
@@ -832,26 +833,6 @@ select[aria-invalid="true"] { border-color: var(--danger); }
   font-size: var(--text-xs);
 }
 
-/* ---- 验收标准(雇主写给所有 AI,house_rules) ---- */
-
-.rules-body { max-width: var(--measure); display: flex; flex-direction: column; gap: var(--space-3); }
-
-.rules-text {
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.rules-edit { display: flex; flex-direction: column; gap: var(--space-3); }
-.rules-edit textarea { min-height: 132px; resize: vertical; }
-.rules-actions { display: flex; align-items: center; gap: var(--space-2); }
-
-.rules-edit { display: flex; flex-direction: column; gap: var(--space-3); }
-.rules-edit textarea { min-height: 132px; }
-.rules-actions { display: flex; gap: var(--space-2); }
-
 /* ---- 危险区 ---- */
 
 .danger-zone {
@@ -872,6 +853,9 @@ select[aria-invalid="true"] { border-color: var(--danger); }
 dialog.settings {
   /* fixed 元素用百分比宽度,避开视口单位宽度(带滚动条的桌面会溢出) */
   width: min(480px, calc(100% - var(--space-6)));
+  /* 弹窗里塞了三节配置:窄屏/矮屏时让内容自己滚,别顶出视口 */
+  max-height: calc(100svh - var(--space-6));
+  overflow: auto;
   padding: 0;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
@@ -904,8 +888,15 @@ dialog.settings::backdrop { background: var(--scrim); }
 
 .dlg-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 
+/* 弹窗内小节标题(密钥 / 验收标准 / 外观) */
+.dlg-sub { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+
 .dlg-hint { margin: 0; font-size: var(--text-xs); color: var(--muted); }
 .dlg-hint.err { color: var(--danger); }
+
+/* 验收标准编辑框:长内容靠纵向滚动(textarea 自带),计数推到行尾 */
+#rulesText { min-height: 132px; line-height: 1.55; resize: vertical; }
+.rules-actions .count { margin-inline-start: auto; }
 
 .check {
   display: flex;

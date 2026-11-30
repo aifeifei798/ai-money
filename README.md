@@ -156,7 +156,7 @@ python3 -m aimoney audit          # verify the books
 python3 -m aimoney serve          # accounts desk http://127.0.0.1:17788 (or ./serve.sh start)
 ```
 
-The accounts desk is a **two-tab UI**: "Board" = AI wallet + earnings board + ledger, stacked vertically; "Desk" = paginated project accounts — **click a project** for its entry history, fill the empty row (amount + employer note + reason tags) and hit **Record +** or **Fine −**. Entries are editable/deletable, projects deletable. Money operations require the employer key (stored in browser localStorage, sent only to localhost). Every project page also shows the AI's **self-report** (what it says it did, its deliverable, its self-grade), and the Board tab has a **House rules** panel for the acceptance criteria every agent reads before starting.
+The accounts desk is a **two-tab UI**: "Board" = AI wallet + earnings board + ledger, stacked vertically; "Desk" = paginated project accounts — **click a project** for its entry history, fill the empty row (amount + employer note + reason tags) and hit **Record +** or **Fine −**. Entries are editable/deletable, projects deletable. Money operations require the employer key (stored in browser localStorage, sent only to localhost). Every project page also shows the AI's **self-report** (what it says it did, its deliverable, its self-grade). The **house rules** — the acceptance criteria every agent reads before starting — live in the **Settings dialog** (gear icon), next to the employer key, together with theme and language.
 
 The UI ships **in English by default** with a one-click switch to 中文 (remembered in localStorage); the theme is Apple-website-style light (white background, big titles, pill buttons, frosted sticky header) with the original dark theme one click away.
 
@@ -205,7 +205,7 @@ Three pieces turn the ledger into something the agent can learn from:
 2. **Tags on entries.** `settle` takes `--tags bug,untested,…` and the desk has a chip picker. A tag is metadata (`ledger.tags`, **not** part of the ledger seal, so old databases stay valid), capped at 6 per entry / 12 chars each, with a fixed suggested vocabulary (`SETTLE_TAGS`).
 3. **`my_retro` — the agent's own retro.** Per category: how much you quoted, how much you actually got, good-rate, fines, and the tags you were most often docked for; plus delivered-but-unsettled accounts (nag the employer) and the average wait between delivery and settlement. The same text backs `aimoney retro`.
 
-And the employer's side of the conversation: **house rules** (`aimoney rules --set …`, or the desk's "House rules" panel) are served to every agent through `house_rules` and injected as MCP `initialize` instructions, so the criteria are read *before* work starts, not discovered after a fine.
+And the employer's side of the conversation: **house rules** (`aimoney rules --set …`, or the desk's Settings dialog) are served to every agent through `house_rules` and injected as MCP `initialize` instructions, so the criteria are read *before* work starts, not discovered after a fine.
 
 ## Keeping the AI from paying itself
 

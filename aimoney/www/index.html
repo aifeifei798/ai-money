@@ -93,15 +93,6 @@
         </div>
         <div id="ledgerList" class="rows ledger" aria-live="polite"></div>
       </section>
-
-      <!-- 雇主写给所有 AI 的验收标准:AI 开工前读它(MCP house_rules) -->
-      <section class="section" aria-labelledby="rulesTitle">
-        <div class="section-head">
-          <h2 id="rulesTitle" data-i18n="rulesTitle">House rules</h2>
-          <span class="count" id="rulesState"></span>
-        </div>
-        <div id="rulesBody" class="rules-body"></div>
-      </section>
     </div>
 
     <!-- 单个 AI 账户:它名下的项目列表(项目名只出现在这里,左栏不显示) -->
@@ -200,6 +191,20 @@
     <div class="dlg-actions">
       <button id="saveKey" class="btn btn-primary" type="button" data-i18n="saveKey">Save key</button>
       <button id="forgetKey" class="btn btn-ghost" type="button" data-i18n="forgetKey">Forget saved key</button>
+    </div>
+
+    <hr>
+    <!-- 雇主写给所有 AI 的验收标准:AI 开工前用 MCP house_rules 读走 -->
+    <h3 class="dlg-sub" id="rulesTitle" data-i18n="rulesTitle">House rules for AI</h3>
+    <p class="dlg-hint" id="rulesHint" data-i18n="rulesHint">
+      What you expect from every agent: required checks, files not to touch, style rules. They read it before they start work.
+    </p>
+    <textarea id="rulesText" rows="5" aria-labelledby="rulesTitle"
+              aria-describedby="rulesHint rulesState" data-i18n-ph="rulesPh"></textarea>
+    <div class="dlg-actions rules-actions">
+      <button id="saveRules" class="btn btn-primary btn-compact" type="button" data-i18n="rulesSave">Save rules</button>
+      <button id="clearRules" class="btn btn-ghost btn-compact" type="button" data-i18n="rulesClear">Clear rules</button>
+      <span class="count" id="rulesState" role="status"></span>
     </div>
 
     <hr>

@@ -152,15 +152,17 @@ const I18N = {
     tagsHint: "Why this is + or −, as chips. The agent reads them back in my_retro to stop repeating mistakes.",
     tagsMax: "At most {n} tags.",
     tagsClear: "Clear tags",
-    rulesTitle: "House rules for agents",
-    rulesHint: "What you expect from every agent: required checks, files not to touch, style rules. They read it before they start work.",
-    rulesNone: "No house rules yet — agents work on general engineering judgement.",
-    rulesEdit: "Edit rules",
+    rulesTitle: "House rules for AI",
+    rulesHint: "What you expect from every agent: required checks, files not to touch, style rules. They read it before they start work (MCP house_rules).",
+    rulesPh: "e.g. run the test suite before reporting; no hard-coded colors; keep diffs small",
     rulesSave: "Save rules",
-    rulesCancel: "Cancel",
+    rulesClear: "Clear rules",
+    confirmClearRules: "Clear all house rules? Every agent falls back to general engineering judgement.",
     rulesSaved: "House rules saved",
     rulesCleared: "House rules cleared",
     rulesChars: "{n} chars",
+    rulesNoneCount: "Not set yet",
+    rulesUnsaved: "unsaved",
   },
   zh: {
     appTitle: "aimoney · 记账台",
@@ -308,14 +310,16 @@ const I18N = {
     tagsMax: "最多 {n} 个标签。",
     tagsClear: "清空标签",
     rulesTitle: "给 AI 的验收标准",
-    rulesHint: "写给所有 AI 的干活规矩:必须过哪些检查、不许动哪些文件、风格要求。AI 开工前先读它。",
-    rulesNone: "还没写 —— AI 按常规工程常识干活。",
-    rulesEdit: "编辑标准",
+    rulesHint: "写给所有 AI 的干活规矩:必须过哪些检查、不许动哪些文件、风格要求。AI 开工前先读它(MCP house_rules)。",
+    rulesPh: "例:报工前必须跑测试;不许写死颜色;改动保持小",
     rulesSave: "保存标准",
-    rulesCancel: "取消",
+    rulesClear: "清空标准",
+    confirmClearRules: "清空全部验收标准?之后所有 AI 都按常规工程常识干活。",
     rulesSaved: "验收标准已保存",
     rulesCleared: "验收标准已清空",
     rulesChars: "{n} 字",
+    rulesNoneCount: "还没写",
+    rulesUnsaved: "未保存",
   }
 };
 
@@ -360,6 +364,7 @@ function applyLang() {
     n.setAttribute("aria-label", t(n.dataset.i18nAria));
   });
   syncIconButtons();
+  syncRules();   /* 字数/未写提示也要跟着语言走 */
 }
 
 /* 顶栏的两个图标按钮不带文字:说明全靠 aria + tooltip,换语言/换主题都要跟着刷新 */
@@ -496,7 +501,6 @@ let railSig = "";
 let timer = null;
 let entryTags = new Set();        /* 记账表单里选中的扣分/表扬标签 */
 let editingTags = new Set();      /* 内联编辑那行选中的标签(不传则服务端保留原值) */
-let rulesEditing = false;         /* 验收标准:是否处于编辑态 */
 
 /* 三种核算范围,scope 一律是字符串:all / acct:<agent> / task:<id>。
    agent 可能带特殊字符,所以进 scope 前先 encode;旧版本存的是裸项目 id,
@@ -885,59 +889,61 @@ function renderAccount() {
   }
 }
 
-/* 验收标准:雇主写给所有 AI 的规矩,AI 开工前用 house_rules 读走。
-   编辑态下不重绘 —— 8 秒轮询别把雇主正在写的字吃掉。 */
-function renderRules() {
-  const body = $("#rulesBody");
-  if (!body) return;
-  const rules = ((state && state.house_rules) || "").trim();
-  $("#rulesState").textContent = rules ? t("rulesChars", { n: rules.length }) : "";
-  if (rulesEditing && body.querySelector(".rules-edit")) return;
+/* 验收标准住在设置弹窗里(雇主侧配置,AI 侧用 MCP house_rules 读走)。
+   轮询每 8 秒调一次 syncRules:雇主正在打字时不回填文本,但按钮状态必须
+   立刻跟着走 —— 所以 input 事件单独接一次 updateRuleControls。
+   Save 只在文本偏离已存值时可用,计数跟着当前输入走。 */
+function savedRules() {
+  return (state && state.house_rules) || "";
+}
 
-  body.innerHTML = "";
-  if (!rulesEditing) {
-    body.appendChild(el("p", rules ? "rules-text" : "hint", rules || t("rulesNone")));
-    const edit = el("button", "btn btn-compact btn-ghost", t("rulesEdit"));
-    edit.type = "button";
-    edit.addEventListener("click", () => {
-      rulesEditing = true;
-      renderRules();
-      const ta = $("#rulesText");
-      if (ta) ta.focus();   /* 点「编辑」才聚焦:轮询重绘时不抢焦点 */
-    });
-    body.appendChild(edit);
-    return;
-  }
+function updateRuleControls(text) {
+  const saved = savedRules();
+  const save = $("#saveRules");
+  if (save) save.disabled = text === saved;
+  const clear = $("#clearRules");
+  if (clear) clear.disabled = !saved.trim();   /* 本来就没写,「清空」没意义 */
 
-  const wrap = el("div", "rules-edit");
-  const ta = el("textarea", "");
-  ta.id = "rulesText";
-  ta.rows = 5;
-  ta.value = rules;
-  ta.setAttribute("aria-labelledby", "rulesTitle");
-  ta.setAttribute("aria-describedby", "rulesHint");
-  wrap.appendChild(ta);
-  wrap.appendChild(el("p", "hint", t("rulesHint")));
+  const count = $("#rulesState");
+  if (!count) return;
+  const n = text.trim().length;
+  count.textContent = (n ? t("rulesChars", { n }) : t("rulesNoneCount")) +
+    (text === saved ? "" : " · " + t("rulesUnsaved"));
+}
 
-  const acts = el("div", "rules-actions");
-  const save = el("button", "btn btn-primary btn-compact", t("rulesSave"));
-  save.type = "button";
-  save.addEventListener("click", async () => {
-    save.setAttribute("aria-busy", "true");
-    save.textContent = t("saving");
-    const data = await postJSON("/api/rules", { text: ta.value }, save, t("rulesSave"));
+function syncRules() {
+  const ta = $("#rulesText");
+  if (!ta) return;
+  if (document.activeElement !== ta) ta.value = savedRules();   /* 别吃掉正在写的字 */
+  updateRuleControls(ta.value);
+}
+
+/* 保存/清空都是资金无关的雇主配置,但要密钥:postJSON 会带上当前密钥。 */
+function setupRules() {
+  const ta = $("#rulesText");
+  ta.addEventListener("input", () => updateRuleControls(ta.value));
+  $("#saveRules").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    const label = btn.textContent;
+    btn.setAttribute("aria-busy", "true");
+    btn.textContent = t("saving");
+    const data = await postJSON("/api/rules", { text: $("#rulesText").value }, btn, label);
     if (!data) return;
-    rulesEditing = false;
     toast(data.cleared ? t("rulesCleared") : t("rulesSaved"));
     await loadState();
   });
-  const cancel = el("button", "btn btn-compact btn-ghost", t("rulesCancel"));
-  cancel.type = "button";
-  cancel.addEventListener("click", () => { rulesEditing = false; renderRules(); });
-  acts.appendChild(save);
-  acts.appendChild(cancel);
-  wrap.appendChild(acts);
-  body.appendChild(wrap);
+
+  $("#clearRules").addEventListener("click", async (ev) => {
+    if (!window.confirm(t("confirmClearRules"))) return;
+    const btn = ev.currentTarget;
+    const label = btn.textContent;
+    btn.setAttribute("aria-busy", "true");
+    btn.textContent = t("saving");
+    const data = await postJSON("/api/rules", { text: "" }, btn, label);
+    if (!data) return;
+    toast(data.cleared ? t("rulesCleared") : t("rulesSaved"));
+    await loadState();
+  });
 }
 
 function renderAudit() {
@@ -1283,6 +1289,7 @@ function render() {
   if (!state) { if (authLocked) renderLocked(); return; }
   renderRail();
   renderScopeHead();
+  syncRules();   /* 验收标准在设置弹窗里,跟核算范围无关,每轮都同步一次 */
   const kind = scopeKind(scope);
   $("#scopeAll").hidden = kind !== "all";
   $("#scopeAcct").hidden = kind !== "acct";
@@ -1290,7 +1297,6 @@ function render() {
   if (kind === "all") {
     renderRank();
     renderLedger();
-    renderRules();
   } else if (kind === "acct") {
     renderAccount();
   } else {
@@ -1412,6 +1418,7 @@ function openSettings() {
   const dlg = $("#settingsDialog");
   $("#settingsBtn").setAttribute("aria-expanded", "true");
   dlg.showModal();
+  syncRules();   /* 刚打开时按最新 state 回填一次 */
 }
 
 function closeSettings() {
@@ -1436,6 +1443,7 @@ function setupSettings() {
   dlg.addEventListener("close", () => $("#settingsBtn").setAttribute("aria-expanded", "false"));
   $("#themeDark").addEventListener("click", () => setTheme("dark"));
   $("#themeLight").addEventListener("click", () => setTheme("light"));
+  setupRules();
 }
 
 function hideKeyError() {
