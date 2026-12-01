@@ -125,6 +125,9 @@ a {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
+  /* min-width: 0 —— flex 项默认 min-width: auto,装不下时不许收缩,于是 tagline
+     被顶到竖排(320px 下「AI 打工钱包」变成一个字一行)。让它可以收缩。 */
+  min-width: 0;
   font-family: var(--font-display);
   font-weight: 600;
   font-size: var(--text-lg);
@@ -137,6 +140,11 @@ a {
   font-size: var(--text-xs);
   letter-spacing: var(--tracking-caption);
   color: var(--muted);
+  /* 副标题不许在词中间断行:宁可被 ellipsis 吃掉,也不要变成竖排 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .tbar-actions {
@@ -437,6 +445,9 @@ a {
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.1;
+  /* 兜底:等宽数字里没有可断的空格,金额位数一多就撑破所在格子并压到隔壁格上
+     (grid 不裁切溢出)。宁可折一行,也不要重叠。 */
+  overflow-wrap: anywhere;
 }
 
 .split-num.pos { color: var(--ok); }
@@ -779,6 +790,10 @@ a {
 /* 判定词染色:好评/差评靠颜色走,不用 emoji 当图标(craft:图形语言统一) */
 .title small .v-good { color: var(--ok); }
 .title small .v-bad { color: var(--danger); }
+/* 判定词不许被行内断行切开:中文按字断行,窄屏下「好评」会变成「好 / 评」两行,
+   读起来像坏了。换行点让给旁边的工号(它本来就有 overflow-wrap: anywhere)。 */
+.v-good,
+.v-bad { white-space: nowrap; }
 
 .money-big { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
 .money-sub {
@@ -1346,6 +1361,9 @@ footer code { font-family: var(--font-mono); }
 @media (max-width: 640px) {
   .wrap { padding-inline: var(--space-4); }
   .topbar-inner { padding-block: var(--space-2); }
+  /* 手机上顶栏只留 wordmark:「AI 打工钱包」是装饰性副标,装不下时它不会优雅截断,
+     而是被挤成一列一个字(看起来像布局坏了)。图标按钮是功能件,优先级更高。 */
+  .brand .tag { display: none; }
 
   /* 分账条在手机上收成 2 列:收入/罚款并排,净额独占一行(它是主角)。
      nth-child 依赖 app.js 里 cells 的固定顺序 income→fines→net,改顺序时要同步。 */
@@ -1388,6 +1406,43 @@ footer code { font-family: var(--font-mono); }
 
   .split-num { font-size: var(--text-xl); }
   .money-big { font-size: var(--text-xl); }
+}
+
+/* 再窄一档(≤560):2 列 × 28px 的等宽数字装不下 —— +$4,840.00 已经比列宽还宽,
+   grid 不裁切溢出,绿色入账会直接压到红色罚款上。单列竖排彻底不重叠,
+   数字各占一行、仍是主角。 */
+@media (max-width: 560px) {
+  .split-bar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+  .split-bar .split-cell:nth-child(3) { grid-column: auto; }
+}
+
+/* ≤420:手机档。横向滚动条在这里是负担 —— 固定宽度的卡片会被视口切成半张(看着像
+   布局坏了),而触屏上横向滚动条很难操作。改回竖向列表:卡片铺满整行、按 dvh 限高
+   在面板内部滚动,右侧不再有任何被切掉的卡。app.js 的滚动定位本来就写的是 scrollTop,
+   竖向才是它的本意。 */
+@media (max-width: 420px) {
+  .rail-scroll {
+    flex-direction: column;
+    gap: 0;
+    /* clip 而不是 hidden:hidden 会连带把 sticky/滚动语义弄坏(见 design-forge 红线) */
+    overflow-x: clip;
+    overflow-y: auto;
+    max-height: min(46dvh, 360px);
+  }
+  .rail-rows { flex-direction: column; gap: 0; }
+  /* 覆盖 ≤1080 的横向 flex 设定:flex-basis 归内容,卡片不许再定宽 200px */
+  .rail-all,
+  .rail-group,
+  .rail-group > .rail-row {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  /* 「全部」行回到竖向列表的头部:与下面的项目组之间留一条分隔线 */
+  .rail-all { margin-bottom: var(--space-2); }
+  .rail-scroll::-webkit-scrollbar { height: auto; width: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
