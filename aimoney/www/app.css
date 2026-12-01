@@ -6,14 +6,14 @@
 :root {
   color-scheme: light;
 
-  --ok: oklch(72% 0.16 145);
-  --warn: oklch(70% 0.14 30);
-  --danger: oklch(56% 0.20 25);
+  /* 语义色(ok/warn/danger)由配方按主题各自标定 —— 这里不再覆盖同一组值。
+     曾经在这块写了一套不分主题的 oklch,把配方的暗色版冲掉:暗色里的罚款红
+     只剩 3.4:1,亮色里的入账绿只剩 2.15:1(两处都低于 4.5)。 */
 
   /* 弱分隔线 + 弱填充(由 --ink 派生,始终随主题走) */
   --hairline: oklch(from var(--ink) l c h / 12%);
   --layer-subtle: oklch(from var(--ink) l c h / 6%);
-  --layer-tint: oklch(from var(--accent) l c h / 8%);
+  --layer-tint: oklch(from var(--accent) l c h / 5%);
 
   /* 弹窗遮罩 */
   --scrim: rgba(0, 0, 0, 0.45);
@@ -288,8 +288,12 @@ a {
 
 .rail-all[aria-current="true"],
 .rail-row[aria-current="true"] {
-  background: var(--layer-tint);
+  /* 选中态 = 「被提起来的那张卡」,不是色 wash。
+     tint 叠在 paper-alt 面板上会把里面的小字压到 4.2:1(亮色主题),
+     而选中卡的文字是最需要可读的。底色回到 --paper + 配方自带的软阴影抬一层。 */
+  background: var(--paper);
   border-color: var(--accent);
+  box-shadow: var(--shadow-soft);
 }
 
 /* 账户行只有一个名字:单行,长就截断 */
@@ -728,6 +732,14 @@ select,
 
 .field input[aria-invalid="true"],
 select[aria-invalid="true"] { border-color: var(--danger); }
+
+/* 占位文字:浏览器默认的中灰在暗色底上只有 4.15:1,统一走 --muted(两主题都 ≥5) */
+.field input::placeholder,
+.field textarea::placeholder,
+#rulesText::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 
 .err { margin: 0; font-size: var(--text-xs); color: var(--danger); }
 
