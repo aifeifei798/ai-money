@@ -258,6 +258,23 @@ And the employer's side of the conversation: **house rules** (`aimoney rules --s
 2. **Employer key**: `data/admin.key` (chmod 600) or `AIMONEY_ADMIN_KEY`; all employer-side ops (`settle/entry-edit/entry-del/task-del/project-del/wallet-del/adjust`) verify it.
 3. **Every entry is tied to a task**: task_id + verdict (+/−) + reviewer. The employer may edit/delete entries to fix mistakes (against add-only hoarding and sloppy bookkeeping), but corrections update the wallet balance and the pay stub **in the same transaction**.
 4. **Audit + ledger seal**: the ledger is sealed as an HMAC-SHA256 **hash chain** — each entry is folded into the previous chain head, and the head plus row count / tail id live in the `meta` table (key in `data/ledger.key`, chmod 600, or `AIMONEY_LEDGER_KEY`). Appending an entry is O(new rows), not a re-hash of the whole table: the old full-table digest made one bookkeeping call take hundreds of ms once the ledger grew past a few thousand rows, and concurrent agents then queued on the write lock. Edits and deletes rebuild the chain (`seal(conn, append=False)`). `aimoney audit` recomputes every wallet from the ledger, cross-checks settlements against entries, and re-walks the whole chain — direct DB edits that skip the core are caught, and a tail whose ids skip (rows deleted or forged in-place) raises a tamper alarm rather than being folded in. An older binary that doesn't know about the chain (it still recomputes the legacy whole-table digest on every write) is *not* treated as tampering: if that stored legacy digest matches the current ledger, the chain is merely behind, and `aimoney audit` re-walks it silently — so a desk running the old build can keep booking entries while upgraded clients read the same DB. Move the DB somewhere else, and you must move its `ledger.key` too, or the audit reports a seal mismatch. Bookkeeping metadata (`tasks.project_id`, `tasks.self_grade`, `ledger.tags`) is intentionally **not** in the seal, so databases written by older builds keep verifying after an in-place upgrade.
+   After upgrading, run `aimoney audit` once: it builds the chain and refreshes the
+   legacy whole-table digest.
+
+   **Performance envelope after the upgrade** (measured with `tools/stress.py` /
+   `tools/seal_bench.py`): the seal is no longer the bottleneck of bookkeeping — with
+   entries spread across tasks, the seal part of one settlement is constant-time
+   (2.5 ms with 111k rows). What still grows with the size of the ledger is the
+   **read path**: `task_accounts` (`list_tasks`), `task_board`,
+   `employee_accounts` and the paystub snapshot (`_employee_stats` / `_snapshot`)
+   all aggregate over the whole ledger with a join and do their pagination in
+   Python; and every MCP call opens a fresh SQLite connection
+   (`journal_mode=WAL` + `foreign_keys`), while the HTTP transport caches one
+   `AgentServer` per identity (max 128, LRU-evicted and rebuilt). So when a ledger
+   grows to tens of thousands of rows under dozens or hundreds of concurrent
+   agents, the thing to fix is those queries (SQL-side pagination / materialized
+   totals), not the seal. With a ledger of a few dozen entries — the normal case —
+   all of these are under 1 ms.
 5. **Honest threat model**: an AI that can run arbitrary shell as the same OS user can technically read the key file or the DB — the goal here is "no casual self-payment + a fully auditable trail", not defense against a malicious AI. To harden: put `data/` under a separate user the AI can't write, or run the wallet service under its own account.
 
 ## Data & configuration
