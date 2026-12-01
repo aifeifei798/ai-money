@@ -484,9 +484,6 @@ a {
   min-width: 0;
 }
 
-/* 工号摘要卡下面的人事按钮:只放解雇/复职,别和「返回」混在一起 */
-.emp-ops { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
-
 /* 解雇流水:中性面板,发丝线分行,不是卡片 */
 .dismissal-log {
   margin-top: var(--space-4);
@@ -532,6 +529,18 @@ a {
 }
 
 .dismissal-reason { font-size: var(--text-sm); }
+
+/* 记账台没有解雇/复职按钮了(解雇是系统按流水自动判定的内部标记)—— 这句挂在日志
+   下面,交代「为什么没按钮」与「放人走命令行」。那串命令要能整行读下来,所以允许
+   任意处折行:绝不撑破行宽。 */
+.dismissal-note {
+  margin: var(--space-2) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--hairline);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 
 /* ---- 标签页:工号分账 / 项目 ---- */
 /* 下划线式 tab(不是 pill):选中态靠 2px accent 下划线 + --ink,未选中用 --muted。
@@ -702,7 +711,9 @@ a {
 
 /* 可点行:账户视图的项目行、工号行、任务行共用。
    基础样式挂在 .row-btn 上而不是容器作用域里 —— 之前容器类漏套一次,
-   按钮就掉回浏览器默认的灰底白边,跟主题完全脱节。 */
+   按钮就掉回浏览器默认的灰底白边,跟主题完全脱节。
+   悬停与末行去线同理挂在这里:工号分账列表挂的是 .rows-panel(不是
+   .acct-projects),写成容器作用域时它拿不到悬停,两个标签页的手感就不一致了。 */
 .row-btn {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -723,13 +734,17 @@ a {
   transition: background-color var(--duration-forge) var(--ease-forge);
 }
 
+/* 悬停 = 配方那层极淡的 wash(var(--layer-subtle)),所有可点行同一套手感。
+   已解雇的行也照套:行本身仍可点进去看分账与解雇记录,悬停是真实的可操作反馈,
+   不是误导;它的状态靠徽标 + opacity 一档表达(见上面 .emp-row[data-dismissed])。 */
+.row-btn:hover { background: var(--layer-subtle); }
+
 /* 任务行多两列:编号 + 分类 */
 .acct-projects .row-btn.has-meta {
   grid-template-columns: 5ch 6ch minmax(0, 1fr) auto;
 }
 
-.acct-projects .row-btn:last-child { border-bottom: 0; }
-.acct-projects .row-btn:hover { background: var(--layer-subtle); }
+.row-btn:last-child { border-bottom: 0; }
 
 .id, .kind, .cat {
   font-family: var(--font-mono);
@@ -967,9 +982,10 @@ select[aria-invalid="true"] { border-color: var(--danger); }
 
 .meta b { color: var(--ink); font-weight: 500; }
 
-/* 工号是 mono 串(父级 overflow-wrap: anywhere 会把 ses_dd0f… 和 wrP9 拆成两行)。
-   让它当整体换行 —— 掐过的短值本来就窄,不撑破行宽。 */
-.emp-id { white-space: nowrap; }
+/* 工号完整显示(不掐中间 —— ses_dd0f…wrP9 那种掐法看账的人认不出是哪个工位)。
+   它是没有空格的 mono 串,所以靠 inherited 的 overflow-wrap: anywhere 当安全阀:
+   正常宽度下一行放得下(~230px),窄到放不下时才折,绝不撑破行宽(横向溢出是红线)。 */
+.emp-id { overflow-wrap: anywhere; }
 
 /* ---- 交活自述(AI finish_work 留的痕,雇主看它决定加还是扣) ---- */
 

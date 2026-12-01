@@ -188,17 +188,10 @@ const I18N = {
     empDismissedHint: "aimoney's own flag, not a ban: the boss can keep assigning this number work.",
     rehireProgress: "net +{earned} since dismissal · +{gap} to come back",
     rehireReady: "already netted +{earned}, past the rehire line — comes back on the next settlement",
-    rehireOff: "rehire line is off, so only a manual reinstatement brings it back",
+    rehireOff: "rehire line is off, so only a reinstate run from the CLI brings it back",
     rehiredMeta: "back since {when} · dismissed {n}× before",
-    fireBtn: "Dismiss this employee",
-    reinstateBtn: "Reinstate this employee",
-    /* 「未编号」不是一个真工号,它是没声明工号的散活集合 —— 服务端拒绝解雇它 */
-    fireNeedsNumber: "The unnumbered bucket can't be dismissed: it holds everyone who didn't declare a number.",
-    confirmFire: "Dismiss {emp}? Entries, pay stubs and balance stay intact, and the boss can keep giving it work — this is a flag on the roster, not a ban. Reversible.",
-    confirmReinstate: "Reinstate {emp}? It rejoins the team and the fine window resets. No money changes.",
-    firedToast: "{emp} marked dismissed — still assignable; net +{amt} brings it back.",
-    firedToastOff: "{emp} marked dismissed — still assignable, but auto-rehire is off: it needs a manual reinstatement.",
-    reinstatedToast: "{emp} reinstated — the fine window resets from now.",
+    /* 记账台对人事只读:解雇是 aimoney 自己按流水判定的,雇主侧不提供按钮 */
+    dismissalNote: "Dismissals are aimoney's own calls, made from the ledger — this desk only reads them. To let a number back by hand, run: aimoney reinstate <team> --employee \"<number>\".",
     firedMeta: "dismissed {when}",
     firedReason: "reason: {why}",
     dismissalTitle: "Dismissal log",
@@ -221,10 +214,8 @@ const I18N = {
     firePolicySuffix: " (fines counted since its last reinstatement).",
     rehirePolicyPrefix: "It rejoins the team on its own once it nets ",
     rehirePolicySuffix: " after dismissal.",
-    rehirePolicyOff: "The rehire line is off: only a manual reinstatement brings a number back.",
-    fireHint: "Set on the server with AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS / AIMONEY_REHIRE_NET (0 turns that rule off). Dismissing is aimoney's own flag, not a ban: the ledger, pay stubs and balance stay intact and the boss can keep assigning work to that number; it comes back automatically once it earns enough again.",
-    askReason: "Optional: why? It goes in the dismissal log and in the pay stub.",
-    missingNumber: "Can't dismiss the unnumbered bucket.",
+    rehirePolicyOff: "The rehire line is off: only `aimoney reinstate` from the CLI brings a number back.",
+    fireHint: "Set on the server with AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS / AIMONEY_REHIRE_NET (0 turns that rule off). Dismissing is aimoney's own flag, not a ban: the ledger, pay stubs and balance stay intact and the boss can keep assigning work to that number; it comes back automatically once it earns enough again. The desk has no dismiss/reinstate controls — manual HR actions go through the CLI.",
 
     // AI self-report (finish_work) + structured reason tags + house rules
     reportTitle: "AI self-report",
@@ -434,17 +425,10 @@ const I18N = {
     empDismissedHint: "aimoney 自己的标记,不是拉黑:雇主照样能给这个工号派活。",
     rehireProgress: "解雇后已净赚 {earned} · 还差 {gap} 回组",
     rehireReady: "已净赚 {earned},越过复职线 —— 下一笔记账自动回组",
-    rehireOff: "复职线已关掉,只有雇主手动放人才能回来",
+    rehireOff: "复职线已关掉,只有走命令行的 reinstate 能放人回来",
     rehiredMeta: "{when} 起在岗 · 之前被解雇 {n} 次",
-    fireBtn: "解雇这个工号",
-    reinstateBtn: "给这个工号复职",
-    /* 「未编号」不是一个真工号,它是没声明工号的散活集合 —— 服务端拒绝解雇它 */
-    fireNeedsNumber: "「未编号」桶不能解雇:里面是没有声明工号的所有散活。",
-    confirmFire: "解雇「{emp}」?流水、工资条、余额原样保留,雇主也照样能给它派活 —— 这是名单上的标记,不是拉黑。操作可撤销。",
-    confirmReinstate: "给「{emp}」复职?它回到队伍,计罚起点重置。钱一分不动。",
-    firedToast: "已把「{emp}」标成解雇 —— 它还能派活,净赚够 {amt} 就自动回组。",
-    firedToastOff: "已把「{emp}」标成解雇 —— 它还能派活,但复职线已关掉,要放人得手动复职。",
-    reinstatedToast: "已给「{emp}」复职 —— 计罚起点从此刻重新算。",
+    /* 记账台对人事只读:解雇是 aimoney 自己按流水判定的,雇主侧不提供按钮 */
+    dismissalNote: "解雇由 aimoney 按账本自动判定,记账台只读 —— 要人工放人走命令行:aimoney reinstate <项目组> --employee \"<工号>\"。",
     firedMeta: "解雇于 {when}",
     firedReason: "原因:{why}",
     dismissalTitle: "解雇记录",
@@ -468,9 +452,7 @@ const I18N = {
     rehirePolicyPrefix: "解雇后净赚够 ",
     rehirePolicySuffix: " 就自动回组。",
     rehirePolicyOff: "复职线已关掉:只有雇主手动放人才能回来。",
-    fireHint: "阈值在服务端用 AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS / AIMONEY_REHIRE_NET 设(0 = 关掉这条)。解雇是 aimoney 的内部标记,不是拉黑:不动流水与工资条,雇主照常能给这个工号派活,赚够复职线自动回组。",
-    askReason: "可选:为什么?会写进解雇记录和工资条。",
-    missingNumber: "「未编号」桶不能解雇。",
+    fireHint: "阈值在服务端用 AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS / AIMONEY_REHIRE_NET 设(0 = 关掉这条)。解雇是 aimoney 的内部标记,不是拉黑:不动流水与工资条,雇主照常能给这个工号派活,赚够复职线自动回组。记账台不提供解雇/复职按钮 —— 放人走命令行 reinstate。",
 
     // AI 交活自述(finish_work) + 结构化扣分标签 + 验收标准
     reportTitle: "AI 交活自述",
@@ -781,22 +763,11 @@ function employeeAlive(agent, employee) {
 }
 const empLabel = (employee) => employee || t("unnumbered");
 
-/* 工号没显式声明时就是 session id(ses_ 开头 30+ 字符),原样贴进行里会把整行撑爆、
-   还会逼出折行。展示时掐中间留前后各 4 位,完整值放 title 悬停可见;
-   aria-label 一律给全值(读屏要的是完整标识)。 */
-const LONG_ID = /^([A-Za-z]{3,6})_([0-9a-z]{16,})$/i;
-function empShort(employee) {
-  const s = empLabel(employee);
-  const m = LONG_ID.exec(s);
-  return m ? m[1] + "_" + m[2].slice(0, 4) + "…" + m[2].slice(-4) : s;
-}
-/* 带 tooltip 的工号片段:被掐过才挂 title,免得给短名字挂个一样的悬停。
-   prefix 拼在短工号前面(如「工号 」),整段仍然只有一个节点。 */
+/* 工号片段:原样显示完整值(之前掐中间留前后各 4 位,看账的人认不出是哪个工位)。
+   prefix 拼在工号前面(如「工号 」),整段仍然只有一个节点。完整值本来就 ~30 字符,
+   行里放得下;窄到放不下时由 CSS 的 overflow-wrap 折行,不会撑破行宽。 */
 function empSpan(tag, cls, employee, prefix) {
-  const short = empShort(employee);
-  const n = el(tag, cls, (prefix || "") + short);
-  if (short !== empLabel(employee)) n.title = empLabel(employee);
-  return n;
+  return el(tag, cls, (prefix || "") + empLabel(employee));
 }
 /* 好评率:null = 还没有 +/- 判定,别显示成 0%(会被读成「差评率 100%」) */
 function goodRateText(r) {
@@ -1259,12 +1230,12 @@ function renderScopeHead() {
   $("#scopeTitle").textContent = isAll
     ? t("scopeAllTitle")
     : kind === "acct" ? (acct ? acct.agent : t("accountMissing"))
-    : kind === "emp" ? empShort(empRef.employee)
+    : kind === "emp" ? empLabel(empRef.employee)
     : kind === "project"
       ? (project ? projectDisplayName(project) : t("projectMissing"))
       : (task ? task.title || t("untitledTask") : t("taskMissing"));
-  /* 工号被掐过时把全值挂到 title,长标题折行/悬停都能看出来 */
-  $("#scopeTitle").title = kind === "emp" ? empLabel(empRef.employee) : "";
+  /* 工号在标题里也是完整值,不需要 title;其余标题留给折行/悬停用的提示 */
+  $("#scopeTitle").title = "";
   $("#scopeLede").textContent = isAll
     ? t("scopeAllLede")
     : kind === "acct" ? t("scopeAcctLede")
@@ -1465,7 +1436,7 @@ function firedBadge(e) {
   return badge;
 }
 
-/* 工号行:一个分账口径。行内 = 工号(完整值悬停可见)+ 战绩 + 最后活动,右侧 = 分账净额。
+/* 工号行:一个分账口径。行内 = 工号(完整值,不截断)+ 战绩 + 最后活动,右侧 = 分账净额。
    写的是「分账」不是「余额」:钱只挂在项目组钱包上。已解雇的挂徽标 + 复职进度 ——
    解雇只是内部标记,雇主照样能派活,所以它们留在名单里,但要看得出谁离回组还有多远。 */
 function empRow(acct, e) {
@@ -1628,9 +1599,9 @@ function renderEmployee() {
   rollMoney($("#splitBar .split-num[data-split-key='net']"), signedMoney(totals.net));
   head.appendChild(card);
 
-  /* 人事:解雇与复职都不碰钱,只改在职状态 —— 所以按钮放在摘要卡下面,
-     而不是藏在设置弹窗里(雇主看到「已解雇」的同时就该能把它放回去)。
-     已解雇的还要报「离复职线还差多少」:它不是死号,雇主照样能派活。 */
+  /* 人事状态在记账台上只读:解雇是 aimoney 按流水自己判定的内部标记(累计罚款线 /
+     单笔大额净负线),复职也一样 —— 雇主侧不提供解雇/复职按钮,放人走 CLI。
+     这里只报状态与「离复职线还差多少」:它不是死号,雇主照样能给它派活。 */
   if (g) {
     const firedMeta = el("p", "meta");
     if (fired) {
@@ -1646,23 +1617,6 @@ function renderEmployee() {
       })));
       head.appendChild(firedMeta);
     }
-
-    const ops = el("div", "emp-ops");
-    if (fired) {
-      const btn = el("button", "btn btn-compact btn-ghost", t("reinstateBtn"));
-      btn.type = "button";
-      btn.addEventListener("click", () => reinstateFromWeb(agent, employee));
-      ops.appendChild(btn);
-    } else {
-      const btn = el("button", "btn btn-compact btn-danger", t("fireBtn"));
-      btn.type = "button";
-      /* 「未编号」桶是散活的集合,不是一个真工号:服务端拒绝解雇空工号 */
-      btn.disabled = !employee;
-      if (!employee) btn.title = t("fireNeedsNumber");
-      btn.addEventListener("click", () => fireFromWeb(agent, employee));
-      ops.appendChild(btn);
-    }
-    head.appendChild(ops);
   }
 
   renderDismissalLog(head, g ? g.dismissals : null);
@@ -2140,37 +2094,9 @@ async function loadEmployeeDetail(agent, employee) {
     : null;
 }
 
-/* 解雇/复职:都不碰钱,只改在职状态 + 记一条人事流水。所以先确认再发 —— 雇主误点
-   「解雇」会立刻关掉一个正在接活的工号,虽然可撤销,但那一拍里它报不了工。 */
-async function fireFromWeb(agent, employee) {
-  if (!employee) { toast(t("missingNumber"), true); return; }
-  if (!window.confirm(t("confirmFire", { emp: empLabel(employee) }))) return;
-  const reason = window.prompt(t("askReason"), "") || "";
-  const data = await postJSON("/api/fire", { agent, employee, reason }, null, "");
-  if (!data) return;
-  empDetail = null;
-  /* 复职线从 state 里取(服务端配置):放人的提示要说清「它还能派活,净赚多少回来」,
-     复职线关掉时换成「只有手动放人」 */
-  const th = state && state.fire_policy ? state.fire_policy.rehire_net_fen : 0;
-  toast(th
-    ? t("firedToast", { emp: empLabel(employee), amt: money(th) })
-    : t("firedToastOff", { emp: empLabel(employee) }));
-  await loadState();
-}
-
-async function reinstateFromWeb(agent, employee) {
-  /* 「未编号」桶照样能复职(与解雇不同):它会被自动解雇线扫到(散活里一笔大罚款),
-     而服务端也认 employee=""。拦在这里的话,雇主就只剩 CLI 一条放人路了。 */
-  if (!window.confirm(t("confirmReinstate", { emp: empLabel(employee) }))) return;
-  const data = await postJSON("/api/reinstate", { agent, employee }, null, "");
-  if (!data) return;
-  empDetail = null;
-  toast(t("reinstatedToast", { emp: empLabel(employee) }));
-  await loadState();
-}
-
 /* 解雇流水:人事记录,不是钱。有就列出来 —— 「已解雇」这个徽标要有依据:
-   为什么被除名、谁动的手、后来有没有复职。 */
+   为什么被除名、谁动的手、后来有没有复职。记账台只读:解雇是系统按流水判定的,
+   放人走 CLI,所以这里下面挂一句说明,别让人以为界面上少了一个按钮。 */
 function renderDismissalLog(head, events) {
   if (!events || !events.length) return;
   const log = el("div", "dismissal-log");
@@ -2191,6 +2117,8 @@ function renderDismissalLog(head, events) {
     list.appendChild(li);
   }
   log.appendChild(list);
+  /* 界面没有解雇/复职按钮了 —— 这句挂在日志下面,免得雇主以为少了一个入口 */
+  log.appendChild(el("p", "dismissal-note", t("dismissalNote")));
   head.appendChild(log);
 }
 

@@ -558,7 +558,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 人事:解雇与复职都不碰钱,所以单独成命令 —— 雇主得能在流水之外单独按人下手。
     # --employee 必须显式传(不能靠 env 兜底):env 里是 AI 自己的工号,漏传就会动错人。
     c = sub.add_parser("fire", parents=[common], aliases=["dismiss"],
-                       help="手动解雇一个工号(雇主):账目与余额原样保留,只是不能再开工登记")
+                       help="手动解雇一个工号(只有命令行有这一步,记账台没有):账目与余额原样保留,只是打标记 —— 照样能给它派活,净赚够复职线会自动回组")
     c.add_argument("agent", help="项目组身份")
     c.add_argument("--employee", required=True,
                    help="要解雇的工号;不能用空值(「未编号」桶不能手动解雇)")
@@ -567,7 +567,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.set_defaults(fn=cmd_fire)
 
     c = sub.add_parser("reinstate", parents=[common],
-                       help="复职:解雇状态撤回,该工号可以重新登记新活(钱不动)")
+                       help="复职:撤回解雇标记、计罚起点重置(钱不动);自动放人线之外的放人只有这一条")
     c.add_argument("agent", help="项目组身份")
     c.add_argument("--employee", required=True,
                    help="要复职的工号;自动解雇打到「未编号」桶时用 --employee \"\"")
