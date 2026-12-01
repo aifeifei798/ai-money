@@ -274,7 +274,10 @@
     <h3 class="dlg-sub" id="fireTitle" data-i18n="fireTitle">Auto-dismiss policy</h3>
     <p class="dlg-hint" id="firePolicy" aria-describedby="fireHint"></p>
     <p class="hint" id="fireHint" data-i18n="fireHint">
-      Set on the server with AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS (0 turns that rule off). Dismissing keeps the ledger and pay stubs — it only stops that number from taking new work.
+      Set on the server with AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS /
+      AIMONEY_REHIRE_NET (0 turns that rule off). Dismissing is aimoney's own flag, not
+      a ban: the ledger, pay stubs and balance stay intact and the boss can keep
+      assigning work to that number; it comes back automatically once it earns enough again.
     </p>
 
     <hr>

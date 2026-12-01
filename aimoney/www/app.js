@@ -183,14 +183,22 @@ const I18N = {
     pagerTotal: "{n} total",
     pagerTotalFired: "{n} total, {f} dismissed",
     empDismissedBadge: "dismissed",
+    /* 解雇是内部标记,不是拉黑:雇主照样能派活,赚够复职线自动回组 —— 徽标悬停要说清这点
+       (悬停文案 = 这句 + rehireText(e),复职线关掉时后半句自带说明) */
+    empDismissedHint: "aimoney's own flag, not a ban: the boss can keep assigning this number work.",
+    rehireProgress: "net +{earned} since dismissal · +{gap} to come back",
+    rehireReady: "already netted +{earned}, past the rehire line — comes back on the next settlement",
+    rehireOff: "rehire line is off, so only a manual reinstatement brings it back",
+    rehiredMeta: "back since {when} · dismissed {n}× before",
     fireBtn: "Dismiss this employee",
     reinstateBtn: "Reinstate this employee",
     /* 「未编号」不是一个真工号,它是没声明工号的散活集合 —— 服务端拒绝解雇它 */
     fireNeedsNumber: "The unnumbered bucket can't be dismissed: it holds everyone who didn't declare a number.",
-    confirmFire: "Dismiss {emp}? Its entries, pay stubs and balance stay intact — it just can't register new work. This is reversible.",
-    confirmReinstate: "Reinstate {emp}? It can register work again. No money changes.",
-    firedToast: "{emp} dismissed — no new work can be booked under this number.",
-    reinstatedToast: "{emp} reinstated — it can take work again.",
+    confirmFire: "Dismiss {emp}? Entries, pay stubs and balance stay intact, and the boss can keep giving it work — this is a flag on the roster, not a ban. Reversible.",
+    confirmReinstate: "Reinstate {emp}? It rejoins the team and the fine window resets. No money changes.",
+    firedToast: "{emp} marked dismissed — still assignable; net +{amt} brings it back.",
+    firedToastOff: "{emp} marked dismissed — still assignable, but auto-rehire is off: it needs a manual reinstatement.",
+    reinstatedToast: "{emp} reinstated — the fine window resets from now.",
     firedMeta: "dismissed {when}",
     firedReason: "reason: {why}",
     dismissalTitle: "Dismissal log",
@@ -200,6 +208,7 @@ const I18N = {
     dismissalModeAuto: "auto",
     dismissalModeManual: "manual",
     dismissalModeReinstate: "reinstate",
+    dismissalModeRehired: "auto rehire",
     dismissalUndone: "revoked",
     dismissalLoss: "loss {amt}",
     fireTitle: "Auto-dismiss policy",
@@ -207,10 +216,13 @@ const I18N = {
     fireRuleTotal: "cumulative fines reach {amt}",
     fireRuleSingle: "a single settlement nets {amt} or worse",
     firePolicyJoin: " · ",
-    firePolicyOff: "Auto-dismiss is off: no settlement will drop a number on its own.",
-    firePolicyPrefix: "A number is dropped automatically once ",
-    firePolicySuffix: ".",
-    fireHint: "Set on the server with AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS (0 turns that rule off). Dismissing keeps the ledger and pay stubs — it only stops that number from taking new work.",
+    firePolicyOff: "Auto-dismiss is off: no settlement will flag a number on its own.",
+    firePolicyPrefix: "A number is marked dismissed once ",
+    firePolicySuffix: " (fines counted since its last reinstatement).",
+    rehirePolicyPrefix: "It rejoins the team on its own once it nets ",
+    rehirePolicySuffix: " after dismissal.",
+    rehirePolicyOff: "The rehire line is off: only a manual reinstatement brings a number back.",
+    fireHint: "Set on the server with AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS / AIMONEY_REHIRE_NET (0 turns that rule off). Dismissing is aimoney's own flag, not a ban: the ledger, pay stubs and balance stay intact and the boss can keep assigning work to that number; it comes back automatically once it earns enough again.",
     askReason: "Optional: why? It goes in the dismissal log and in the pay stub.",
     missingNumber: "Can't dismiss the unnumbered bucket.",
 
@@ -417,14 +429,22 @@ const I18N = {
     pagerTotal: "共 {n} 个",
     pagerTotalFired: "共 {n} 个,其中 {f} 个已解雇",
     empDismissedBadge: "已解雇",
+    /* 解雇是内部标记,不是拉黑:雇主照样能派活,赚够复职线自动回组 —— 徽标悬停要说清这点
+       (悬停文案 = 这句 + rehireText(e),复职线关掉时后半句自带说明) */
+    empDismissedHint: "aimoney 自己的标记,不是拉黑:雇主照样能给这个工号派活。",
+    rehireProgress: "解雇后已净赚 {earned} · 还差 {gap} 回组",
+    rehireReady: "已净赚 {earned},越过复职线 —— 下一笔记账自动回组",
+    rehireOff: "复职线已关掉,只有雇主手动放人才能回来",
+    rehiredMeta: "{when} 起在岗 · 之前被解雇 {n} 次",
     fireBtn: "解雇这个工号",
     reinstateBtn: "给这个工号复职",
     /* 「未编号」不是一个真工号,它是没声明工号的散活集合 —— 服务端拒绝解雇它 */
     fireNeedsNumber: "「未编号」桶不能解雇:里面是没有声明工号的所有散活。",
-    confirmFire: "解雇「{emp}」?流水、工资条、余额原样保留,只是这个工号不能再登记新活。操作可撤销。",
-    confirmReinstate: "给「{emp}」复职?它可以重新登记新活,钱一分不动。",
-    firedToast: "已解雇「{emp}」—— 这个工号不能再登记新活。",
-    reinstatedToast: "已给「{emp}」复职 —— 它可以重新接活。",
+    confirmFire: "解雇「{emp}」?流水、工资条、余额原样保留,雇主也照样能给它派活 —— 这是名单上的标记,不是拉黑。操作可撤销。",
+    confirmReinstate: "给「{emp}」复职?它回到队伍,计罚起点重置。钱一分不动。",
+    firedToast: "已把「{emp}」标成解雇 —— 它还能派活,净赚够 {amt} 就自动回组。",
+    firedToastOff: "已把「{emp}」标成解雇 —— 它还能派活,但复职线已关掉,要放人得手动复职。",
+    reinstatedToast: "已给「{emp}」复职 —— 计罚起点从此刻重新算。",
     firedMeta: "解雇于 {when}",
     firedReason: "原因:{why}",
     dismissalTitle: "解雇记录",
@@ -434,6 +454,7 @@ const I18N = {
     dismissalModeAuto: "自动",
     dismissalModeManual: "手动",
     dismissalModeReinstate: "复职",
+    dismissalModeRehired: "自动复职",
     dismissalUndone: "已撤销",
     dismissalLoss: "亏损 {amt}",
     fireTitle: "自动解雇线",
@@ -441,10 +462,13 @@ const I18N = {
     fireRuleTotal: "累计罚款到 {amt}",
     fireRuleSingle: "单笔核算亏到 {amt} 及以下",
     firePolicyJoin: "、",
-    firePolicyOff: "自动解雇已关闭:再大的亏损也不会自动除名。",
+    firePolicyOff: "自动解雇已关闭:再大的亏损也不会自动打标记。",
     firePolicyPrefix: "某个工号一旦",
-    firePolicySuffix: ",就会被自动解雇。",
-    fireHint: "阈值在服务端用 AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS 设(0 = 关掉这条)。解雇不动流水与工资条,只是禁止该工号再登记新活。",
+    firePolicySuffix: ",就会被标成解雇(罚款按上次复职之后重新累计)。",
+    rehirePolicyPrefix: "解雇后净赚够 ",
+    rehirePolicySuffix: " 就自动回组。",
+    rehirePolicyOff: "复职线已关掉:只有雇主手动放人才能回来。",
+    fireHint: "阈值在服务端用 AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS / AIMONEY_REHIRE_NET 设(0 = 关掉这条)。解雇是 aimoney 的内部标记,不是拉黑:不动流水与工资条,雇主照常能给这个工号派活,赚够复职线自动回组。",
     askReason: "可选:为什么?会写进解雇记录和工资条。",
     missingNumber: "「未编号」桶不能解雇。",
 
@@ -1423,9 +1447,27 @@ function taskRow(task) {
 
 /* ---------- 右栏:单个项目组(钱包)与它的工号分账 ---------- */
 
+/* 复职进度:已解雇的工号离「自动回组」还差多少。复职线关掉就明说只能手动放人。
+   `e.net_since_fire` 是解雇之后的净额(实收 − 罚款),负数也照实报 —— 越亏越远。 */
+function rehireText(e) {
+  const th = e.rehire_net_fen ?? 0;
+  if (th <= 0) return t("rehireOff");
+  const got = e.net_since_fire || 0;
+  return got >= th
+    ? t("rehireReady", { earned: money(got) })
+    : t("rehireProgress", { earned: money(got), gap: money(th - got) });
+}
+
+/* 已解雇徽标:悬停说清「这不是拉黑」+「离自动回组还差多少」 */
+function firedBadge(e) {
+  const badge = el("span", "badge badge-fired", t("empDismissedBadge"));
+  badge.title = t("empDismissedHint") + "; " + rehireText(e);
+  return badge;
+}
+
 /* 工号行:一个分账口径。行内 = 工号(完整值悬停可见)+ 战绩 + 最后活动,右侧 = 分账净额。
-   写的是「分账」不是「余额」:钱只挂在项目组钱包上。已解雇的挂徽标 —— 历史留着,
-   只是这个工号不能再登记新活,雇主得能看出来它是死号。 */
+   写的是「分账」不是「余额」:钱只挂在项目组钱包上。已解雇的挂徽标 + 复职进度 ——
+   解雇只是内部标记,雇主照样能派活,所以它们留在名单里,但要看得出谁离回组还有多远。 */
 function empRow(acct, e) {
   const row = rowBtn("emp-row");
   row.dataset.scope = empScope(acct.agent, e.employee);
@@ -1435,7 +1477,9 @@ function empRow(acct, e) {
   const line = el("div", "emp-line");
   line.appendChild(empSpan("span", "emp-id", e.employee));
   if (e.status === "dismissed") {
-    line.appendChild(el("span", "badge badge-fired", t("empDismissedBadge")));
+    const badge = el("span", "badge badge-fired", t("empDismissedBadge"));
+    badge.title = t("empDismissedHint") + "; " + rehireText(e);
+    line.appendChild(badge);
   }
   title.appendChild(line);
   const bits = [t("tasksInLabel", { n: e.tasks || 0 }),
@@ -1444,6 +1488,7 @@ function empRow(acct, e) {
   if (e.streak) bits.push(t("streakLabel") + " " + e.streak);
   if (e.team_fresh) bits.push(t("teamFreshLabel"));
   if (e.last_activity) bits.push(t("lastActivity") + " " + String(e.last_activity).slice(0, 10));
+  if (e.status === "dismissed") bits.push(rehireText(e));
   title.appendChild(el("small", "", bits.join(" · ")));
   row.appendChild(title);
 
@@ -1549,7 +1594,7 @@ function renderEmployee() {
   const title = el("p", "review-title");
   title.appendChild(empSpan("span", "emp-id", employee));
   title.appendChild(el("span", "review-cat", t("employeeLabel")));
-  if (fired) title.appendChild(el("span", "badge badge-fired", t("empDismissedBadge")));
+  if (fired) title.appendChild(firedBadge(g));
   main.appendChild(title);
 
   const meta = el("p", "meta");
@@ -1584,13 +1629,21 @@ function renderEmployee() {
   head.appendChild(card);
 
   /* 人事:解雇与复职都不碰钱,只改在职状态 —— 所以按钮放在摘要卡下面,
-     而不是藏在设置弹窗里(雇主看到「已解雇」的同时就该能把它复职回去)。 */
+     而不是藏在设置弹窗里(雇主看到「已解雇」的同时就该能把它放回去)。
+     已解雇的还要报「离复职线还差多少」:它不是死号,雇主照样能派活。 */
   if (g) {
     const firedMeta = el("p", "meta");
     if (fired) {
-      firedMeta.appendChild(el("span", "badge badge-fired", t("empDismissedBadge")));
-      if (g.fired_at) firedMeta.appendChild(el("span", "", " · " + t("firedMeta", { when: g.fired_at })));
+      if (g.fired_at) firedMeta.appendChild(el("span", "", t("firedMeta", { when: g.fired_at })));
       if (g.reason) firedMeta.appendChild(el("span", "", " · " + t("firedReason", { why: g.reason })));
+      /* 徽标在标题上(带悬停说明),这里只报进度:解雇不是死号,差多少就能回来 */
+      firedMeta.appendChild(el("span", "", " · " + rehireText(g)));
+      head.appendChild(firedMeta);
+    } else if (g.fire_count > 0) {
+      /* 复职过的人留个痕:雇主的派活决定可以参考「它被开掉过几次」 */
+      firedMeta.appendChild(el("span", "", t("rehiredMeta", {
+        when: g.rehired_at || "?", n: g.fire_count,
+      })));
       head.appendChild(firedMeta);
     }
 
@@ -2009,6 +2062,7 @@ function editEntryRow(e) {
       { ledger_id: e.id, amount_fen: fen, note: note.value, tags: [...editingTags] }, save, t("save"));
     if (!data) return;
     toast(t("entryEdited", { id: e.id, amt: signedMoney(data.amount), net: money(data.net) }));
+    hrToast(data.employment_note);
     editingEntry = null;
     await Promise.all([loadDetail(detail.task.id), loadState()]);
     render();
@@ -2095,12 +2149,18 @@ async function fireFromWeb(agent, employee) {
   const data = await postJSON("/api/fire", { agent, employee, reason }, null, "");
   if (!data) return;
   empDetail = null;
-  toast(t("firedToast", { emp: empLabel(employee) }));
+  /* 复职线从 state 里取(服务端配置):放人的提示要说清「它还能派活,净赚多少回来」,
+     复职线关掉时换成「只有手动放人」 */
+  const th = state && state.fire_policy ? state.fire_policy.rehire_net_fen : 0;
+  toast(th
+    ? t("firedToast", { emp: empLabel(employee), amt: money(th) })
+    : t("firedToastOff", { emp: empLabel(employee) }));
   await loadState();
 }
 
 async function reinstateFromWeb(agent, employee) {
-  if (!employee) { toast(t("missingNumber"), true); return; }
+  /* 「未编号」桶照样能复职(与解雇不同):它会被自动解雇线扫到(散活里一笔大罚款),
+     而服务端也认 employee=""。拦在这里的话,雇主就只剩 CLI 一条放人路了。 */
   if (!window.confirm(t("confirmReinstate", { emp: empLabel(employee) }))) return;
   const data = await postJSON("/api/reinstate", { agent, employee }, null, "");
   if (!data) return;
@@ -2121,6 +2181,7 @@ function renderDismissalLog(head, events) {
   for (const d of events) {
     const li = el("li", "dismissal-item");
     const modeKey = d.mode === "auto" ? "dismissalModeAuto"
+      : d.mode === "rehired" ? "dismissalModeRehired"
       : d.mode === "reinstate" ? "dismissalModeReinstate" : "dismissalModeManual";
     const bits = [t(modeKey), d.actor || "employer", (d.ts || "").slice(0, 16)];
     if (d.loss) bits.push(t("dismissalLoss", { amt: money(d.loss) }));
@@ -2225,7 +2286,8 @@ function renderLocked() {
   panel.prepend(banner);
 }
 
-/* 自动解雇线:阈值只在服务端环境变量里改,这里给雇主看当前生效的口径(只读)。 */
+/* 解雇/复职线:阈值只在服务端环境变量里改,这里给雇主看当前生效的口径(只读)。
+   两句话分开说 —— 解雇线是「什么时候打标记」,复职线是「什么时候自动放回来」。 */
 function syncFirePolicy() {
   const box = $("#firePolicy");
   if (!box) return;
@@ -2234,9 +2296,12 @@ function syncFirePolicy() {
   const parts = [];
   if (p.total_fines_fen) parts.push(t("fireRuleTotal", { amt: money(p.total_fines_fen) }));
   if (p.single_loss_fen) parts.push(t("fireRuleSingle", { amt: money(p.single_loss_fen) }));
-  box.textContent = parts.length
+  const fire = parts.length
     ? t("firePolicyPrefix") + parts.join(t("firePolicyJoin")) + t("firePolicySuffix")
     : t("firePolicyOff");
+  box.textContent = p.rehire_net_fen
+    ? fire + t("rehirePolicyPrefix") + money(p.rehire_net_fen) + t("rehirePolicySuffix")
+    : fire + " " + t("rehirePolicyOff");
 }
 
 /* 账户页的两个标签页。切换 = 显隐(两块切片都已经在 state 里),方向键走位。 */
@@ -2340,6 +2405,8 @@ function setupEntryForm() {
     if (!data) return;
 
     msg.textContent = t("entrySaved", { id: data.ledger_id, amt: signedMoney(data.amount), net: money(data.net) });
+    /* 这笔核算顺带做了人事判定(自动解雇 / 自动复职)就把那行弹出来 —— 雇主不该去翻工资条 */
+    hrToast(data.employment_note);
     amount.value = "";
     note.value = "";
     entryTags.clear();
@@ -2552,6 +2619,12 @@ function toast(msg, isErr) {
   box.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => box.classList.remove("show"), 4200);
+}
+
+/* 服务端在这笔核算里做了人事判定(自动解雇 / 自动复职)就把那行原样弹出来:
+   雇主在记账台上就该看见「谁被开掉了 / 谁回来了」,不用去翻工资条。 */
+function hrToast(note) {
+  if (note) toast(note);
 }
 
 /* ---------- 事件与轮询 ---------- */
