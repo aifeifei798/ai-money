@@ -137,6 +137,9 @@ curl http://localhost:17790/health   # {"ok": true, ...}
 没有挂任务、没有接单、没有交活 —— 任务的唯一来源是 AI 的 `start_work`;
 钱只会在雇主侧 `settle ±金额` 时变动。MCP 配置示例见 `mcp-config.example.json`。
 
+**这份清单里没有 `fire` / `reinstate`** —— 开除与复职是雇主的人事权,只在命令行与记账台
+上存在。`tests/mcp_contract.py` 会盯着 AI 侧的工具面,它永远拿不到这两把钥匙。
+
 ### CLI(AI 只有 shell 时)
 
 ```bash
@@ -176,6 +179,8 @@ python3 -m aimoney entry-del 3                            # 删一条流水
 python3 -m aimoney task-del 4                             # 删单个任务:它的流水和结算单一起清掉,余额按净额扣回
 python3 -m aimoney project-del 1                          # 删整个项目(一次会话):名下任务全清,Σ流水扣回
 python3 -m aimoney wallet-del default-agent               # 删从没发过钱的空钱包(余额 0、无流水、无任务/项目)
+python3 -m aimoney fire team-a --employee w-42 --reason "连续两次没交验证"  # 解雇工号(别名 dismiss):钱与历史原样保留
+python3 -m aimoney reinstate team-a --employee w-42 --reason "复核后放人"   # 复职;自动解雇打到「未编号」桶时传 --employee ""
 python3 -m aimoney adjust default-agent --amount 5 --memo "季度奖"  # 没登记的活补记/调账
 python3 -m aimoney rules --set "必须跑 unittest;不许动 www/"  # 写验收标准,所有 AI 开工前读
 python3 -m aimoney board          # 任务收益榜:赚钱榜 + 赔钱榜 + 分类小结
@@ -183,16 +188,46 @@ python3 -m aimoney audit          # 对账审计
 python3 -m aimoney serve          # 记账台 http://127.0.0.1:17788(或 ./serve.sh start)
 ```
 
-记账台按层级往下钻:左栏是 **AI 账户**列表 → 点进账户看「该账户下的项目」
-(一次会话一条,带任务数、净额、最近活动)→ 点进项目看「项目下的任务」→
-点进单个任务看记账历史,底部空行填实际金额、雇主说明、扣分/表扬标签,
-点「记入账 +」或「记罚款 −」保存 —— **只有任务页能记账**,项目页和账户页
-只给汇总。每条流水可编辑/删除,任务可删(`task-del`),整个会话分组可删
+记账台按层级往下钻:左栏只列 **AI 项目组**(一行一个项目组,带余额、工号数、
+项目数、最近活动 —— 工号再多也不会把左栏撑爆)。点开一个项目组会看到**两个标签页**:
+**工号**(`Employees`,按会话分账的子账,工号显示全名,被解雇的挂 🚪 牌)与
+**项目**(`Projects`,一次会话一条,带任务数、工号数、净额、最近活动)。两个标签页
+都**分页**(每页 12 条),都按**该名字下最后一次活动**排序 —— 工号看它最后一笔
+流水,项目看 `updated_at`,所以几千个工号也还能翻得动。切标签页只是显示/隐藏,
+不重新取数;只有翻页才会打 `/api/employees`、`/api/projects`。
+
+再往下钻:选一个工号或项目看「项目下的任务」→ 点进单个任务看记账历史,底部空行
+填实际金额、雇主说明、扣分/表扬标签,点「记入账 +」或「记罚款 −」保存 ——
+**只有任务页能记账**,项目组、工号、项目页只给汇总。工号页自带好评率、信誉、
+连击、可报价带,还有一条小小的**解雇日志**(谁开的、什么时候、为什么、有没有
+被撤销),以及「解雇 / 复职」两个按钮(要雇主密钥,点的时候会先确认再让你填原因)。
+每条流水可编辑/删除,任务可删(`task-del`),整个会话分组可删
 (`project-del`)。每个任务页顶部展示 **AI 的交活自述**(它说干了什么、交付物、
 自评),它只是底稿,不是验收闸门。资金操作要求输入雇主密钥(存浏览器
 localStorage,只发往本机),读接口同样要带同一把密钥。
-「给 AI 的验收标准」住在右上角**设置弹窗**里(挨着密钥,还有外观与语言),写一次,
-所有 AI 开工前都能读到。
+「给 AI 的验收标准」住在右上角**设置弹窗**里(挨着密钥,还有外观、语言与当前
+自动解雇线),写一次,所有 AI 开工前都能读到。
+
+### 解雇工号(手动 / 自动)
+
+项目组可以把某个工号开掉。它**不是资金操作**:钱包、每笔流水、每张结算单、
+余额一律原样保留,只有 `employment.status` 变成 `dismissed`,并往只追加的
+`dismissals` 日志里补一条。被解雇的工号从「可指派」名单里消失,`start_work`
+直接拒它(「已被 X 解雇 … 复职要雇主做」),队友不受牵连。
+
+两条触发线:
+
+| 触发 | 默认 | 环境变量(美元) |
+|---|---|---|
+| 同一工号名下的**累计罚款** | $300 | `AIMONEY_FIRE_TOTAL_FINES` |
+| 同一工号名下**一笔净负** | $150 | `AIMONEY_FIRE_SINGLE_LOSS` |
+
+两条都在 `settle_task` 与 `entry-edit` 之后检查(把一笔流水改成大额罚款同样会
+触发),口径按「工号 × 项目组」算亏,不按团队 —— 队友的亏不该把别人拖走。填 `0`
+关掉那条规则;写成垃圾值会报可读错误,不会悄悄退回默认。触发的那张结算单多一行
+`[🚪 解雇]`,已解雇的工号后续记账不会重复冒这条。复职归雇主(`reinstate` 或记账台
+按钮):清掉 `fired_at`/原因、把解雇那条标成「已撤销」,钱不动。手动解雇不允许动
+「未编号」桶(`employee=""`),但自动解雇能打进它 —— 所以复职要显式写 `--employee ""`。
 
 界面**默认英文**,右上角一键切回中文(记忆在 localStorage);主题为 Apple 官网式
 亮色风格(白底/大标题/胶囊按钮/毛玻璃顶栏),职级信息随语言切换显示。
@@ -292,17 +327,28 @@ localStorage,只发往本机),读接口同样要带同一把密钥。
 |---|---|---|
 | `AIMONEY_DB` | SQLite 路径 | `<项目>/data/aiwallet.db` |
 | `AIMONEY_AGENT` | 钱包名(MCP/CLI) | `default-agent` |
+| `AIMONEY_SESSION` | 会话 id;没声明工号时它兼任工号 | 无 |
+| `AIMONEY_EMPLOYEE` | 显式工号(优先于 session) | 无 → session id → 「未编号」 |
 | `AIMONEY_ADMIN_KEY` | 雇主密钥(优先于密钥文件) | 读 `data/admin.key` |
+| `AIMONEY_LEDGER_KEY` | 账本封条密钥 | 读 `data/ledger.key` |
+| `AIMONEY_MCP_TOKEN` | HTTP MCP 的 Bearer token | 无(仅本机,不鉴权) |
+| `AIMONEY_HOST` | `serve`/`mcp-serve` 监听地址 | `127.0.0.1` |
+| `AIMONEY_PORT` / `AIMONEY_MCP_PORT` | 记账台 / HTTP MCP 端口 | `17788` / `17790` |
+| `AIMONEY_FIRE_TOTAL_FINES` | 自动解雇线:同一工号累计罚款(美元,`0` 关掉) | `300` |
+| `AIMONEY_FIRE_SINGLE_LOSS` | 自动解雇线:同一工号一笔净负(美元,`0` 关掉) | `150` |
 
-表:`wallets`(钱包)/ `tasks`(任务,含分类)/ `ledger`(流水,只追加)/
-`settlements`(结算单)。职级与价带见上文「Google 式职级与价带」。
+表:`wallets`(钱包)/ `projects`(项目,`UNIQUE (agent, session)`)/ `tasks`(任务,
+含分类、`project_id`、`employee`)/ `ledger`(流水,只追加)/ `settlements`(结算单)/
+`employment`(每个 `agent + 工号` 一行:`status`、`fired_at`、`fired_by`、`reason`)/
+`dismissals`(只追加的人事日志:`mode` = auto/manual/reinstate、`loss`、`undone`)/
+`meta`(账本封条)。职级与价带见上文「Google 式职级与价带」。
 
 ## 项目结构
 
 ```
 aimoney/
-  store.py      SQLite 层(4 张表 + BEGIN IMMEDIATE 事务 + 旧库迁移)
-  core.py       业务:开工登记 / 记账核算 / 收益榜 / 调账 / 审计
+  store.py      SQLite 层(8 张表 + BEGIN IMMEDIATE 事务 + 旧库迁移)
+  core.py       业务:开工登记 / 记账核算 / 项目与工号分页视图 / 收益榜 / 调账 / 解雇与复职 / 审计
   paystub.py    工资条渲染(状态行 + 动态提示)
   money.py      金额工具(分↔元,带符号记账金额)
   security.py   雇主密钥

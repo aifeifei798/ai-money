@@ -126,6 +126,8 @@ One command does three things: ① writes the aimoney MCP server into **ZCode** 
 
 No job posting, no claiming, no submission — `start_work` is the only source of tasks; money only moves when the employer runs `settle ±amount`. See `mcp-config.example.json`.
 
+**`fire` / `reinstate` are deliberately absent from this list** — hiring and firing is an employer-side power, so it lives in the CLI and the accounts desk only. `tests/mcp_contract.py` asserts the AI's tool surface can never gain it.
+
 ### CLI (when the AI only has a shell)
 
 ```bash
@@ -165,6 +167,8 @@ python3 -m aimoney entry-del 3                                 # delete an entry
 python3 -m aimoney task-del 4                                  # delete one task (its entries & stubs, balance rolled back)
 python3 -m aimoney project-del 1                               # delete a whole session group: every task inside it, Σ of entries rolled back
 python3 -m aimoney wallet-del default-agent                    # delete a never-paid wallet (0 balance, no entries, no tasks/projects)
+python3 -m aimoney fire team-a --employee w-42 --reason "crashed twice, never verified"  # dismiss a number (alias: dismiss)
+python3 -m aimoney reinstate team-a --employee w-42 --reason "reviewed, let it back"     # reinstate; use --employee "" for the "Unnumbered" bucket
 python3 -m aimoney adjust default-agent --amount 15 --memo "coffee money"
 python3 -m aimoney rules --set "run unittest; never touch www/"  # acceptance criteria every agent reads
 python3 -m aimoney board          # earnings board: top earners / money losers / per-category
@@ -172,7 +176,22 @@ python3 -m aimoney audit          # verify the books
 python3 -m aimoney serve          # accounts desk http://127.0.0.1:17788 (or ./serve.sh start)
 ```
 
-The desk drills down through the hierarchy: a left rail of **AI teams** (wallets), each carrying its **employee rows** (per-conversation sub-ledgers, always expanded — the rail stays flat so you never click twice), then **Projects under this team** (one session each, with task count, net and last activity), then **Tasks in this project**, then a single task with its entry history and the **New entry** row — fill the amount, employer note and reason tags, hit **Record +** or **Fine −**. Money is recorded only on the task page; the team, employee and project views show rolled-up sums, and an employee page carries its own good-rate, reputation, streak and price band. Entries are editable and deletable, tasks are deletable (`task-del`), and a whole session group can be deleted (`project-del`). Money operations require the employer key (stored in browser localStorage, sent only to localhost); the read endpoints are gated with the same key. Every task page also shows the AI's **self-report** (what it says it did, its deliverable, its self-grade) and which employee opened it. The **house rules** — the acceptance criteria every agent reads before starting — live in the **Settings dialog** (gear icon), next to the employer key, together with theme and language.
+The desk drills down through the hierarchy: a left rail of **AI teams** (wallets) — one row per team, with balance, employee count, project count and last activity, so the rail never grows with the number of employees. Opening a team gives it **two tabs**: **Employees** (per-conversation sub-ledgers, full employee id, 🚪 badge when dismissed) and **Projects** (one session each, with task count, employee count, net and last activity). Both tabs are **paginated** (12 per page) and **sorted by newest activity under that name** — employees by their last ledger entry, projects by `updated_at` — so a team with thousands of numbers stays browsable. Switching tabs is pure show/hide; only changing the page hits the server.
+
+Drilling further: pick an employee or a project to see **Tasks in this project**, then a single task with its entry history and the **New entry** row — fill the amount, employer note and reason tags, hit **Record +** or **Fine −**. Money is recorded only on the task page; the team, employee and project views show rolled-up sums, and an employee page carries its own good-rate, reputation, streak, price band and a small **dismissal log** (who fired whom, when, why, whether it was undone). That page also has **Fire** and **Reinstate** buttons (employer key required, with a confirm and a reason prompt). Entries are editable and deletable, tasks are deletable (`task-del`), and a whole session group can be deleted (`project-del`). Money operations require the employer key (stored in browser localStorage, sent only to localhost); the read endpoints are gated with the same key. Every task page also shows the AI's **self-report** (what it says it did, its deliverable, its self-grade) and which employee opened it. The **house rules** — the acceptance criteria every agent reads before starting — live in the **Settings dialog** (gear icon), next to the employer key, together with theme, language and the current auto-fire thresholds.
+
+### Firing a number (manual and automatic)
+
+A team can dismiss an employee number. It is **not a money operation**: the wallet, every ledger entry, every pay stub and the balance stay exactly as they are; only `employment.status` flips to `dismissed`, and one row is appended to the append-only `dismissals` log. A dismissed number is hidden from the assignable pool and `start_work` refuses it ("已被 X 解雇 … 复职要雇主做"); teammates are untouched.
+
+Two triggers:
+
+| Trigger | Default | Env var (USD) |
+|---|---|---|
+| cumulative fines under one employee number | $300 | `AIMONEY_FIRE_TOTAL_FINES` |
+| one entry net negative under one employee number | $150 | `AIMONEY_FIRE_SINGLE_LOSS` |
+
+Either line is checked after `settle_task` and after `entry-edit` (so correcting an entry into a big fine fires too), per employee number within the team. `0` disables that rule; garbage values raise a readable error rather than silently defaulting. The fired pay stub carries a `[🚪 解雇]` line, and the entry that triggered it is never re-fired after dismissal. Reinstating is employer-side (`reinstate`, or the desk button): it clears `fired_at`/`reason`, marks the dismissal row `undone` and leaves the money alone. Firing the "Unnumbered" bucket (`employee=""`) is not allowed manually — but auto-fire can hit it, so reinstating needs an explicit `--employee ""`.
 
 The UI ships **in English by default** with a one-click switch to 中文 (remembered in localStorage); the theme is Apple-website-style light (white background, big titles, pill buttons, frosted sticky header) with the original dark theme one click away.
 
@@ -246,15 +265,17 @@ And the employer's side of the conversation: **house rules** (`aimoney rules --s
 | `AIMONEY_MCP_TOKEN` | Bearer token for the HTTP MCP endpoint | none (loopback only, no auth) |
 | `AIMONEY_HOST` | Bind address for `serve`/`mcp-serve` | `127.0.0.1` |
 | `AIMONEY_PORT` / `AIMONEY_MCP_PORT` | Web desk / HTTP MCP port | `17788` / `17790` |
+| `AIMONEY_FIRE_TOTAL_FINES` | Auto-fire: cumulative fines under one employee number (USD, `0` = off) | `300` |
+| `AIMONEY_FIRE_SINGLE_LOSS` | Auto-fire: one entry net negative under one employee number (USD, `0` = off) | `150` |
 
-Tables: `wallets` / `projects` (one row per agent + session, UNIQUE `(agent, session)`) / `tasks` (with category, `project_id`, `employee`) / `ledger` (append-first, corrections included) / `settlements` / `meta` (ledger seal). Levels per the table above. Old databases are upgraded in place and their seal still verifies — grouping is backfilled into an "Unfiled work" bucket per agent, and each task's `employee` is backfilled from its project's session. `project_id`, `self_grade`, `tags` and `employee` are deliberately **not** in the seal payload, so they can change without invalidating old databases.
+Tables: `wallets` / `projects` (one row per agent + session, UNIQUE `(agent, session)`) / `tasks` (with category, `project_id`, `employee`) / `ledger` (append-first, corrections included) / `settlements` / `employment` (one row per agent + employee: `status`, `fired_at`, `fired_by`, `reason`) / `dismissals` (append-only HR log: `mode` auto/manual/reinstate, `loss`, `undone`) / `meta` (ledger seal). Levels per the table above. Old databases are upgraded in place and their seal still verifies — grouping is backfilled into an "Unfiled work" bucket per agent, and each task's `employee` is backfilled from its project's session. `project_id`, `self_grade`, `tags` and `employee` are deliberately **not** in the seal payload, so they can change without invalidating old databases.
 
 ## Project layout
 
 ```
 aimoney/
-  store.py      SQLite layer (6 tables incl. projects + seal meta + BEGIN IMMEDIATE tx + migrations)
-  core.py       business: open task / record entries / projects / earnings board / adjustments / audit
+  store.py      SQLite layer (8 tables incl. projects + employment/dismissals + seal meta + BEGIN IMMEDIATE tx + migrations)
+  core.py       business: open task / record entries / projects / earnings board / adjustments / paging views / firing / audit
   paystub.py    pay stub rendering (status line + dynamic tips)
   money.py      money utils (cents ↔ $, signed amounts)
   security.py   employer key

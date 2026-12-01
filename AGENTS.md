@@ -22,8 +22,8 @@
 ## 架构与边界
 
 ```
-store.py(SQLite 6 表:wallets/projects/tasks/ledger/settlements/meta 封条 + BEGIN IMMEDIATE 事务 + 旧库迁移)
-  → core.py(业务:开工/归组/记账/项目查询/收益榜/调账/审计)
+store.py(SQLite 8 表:wallets/projects/tasks/ledger/settlements/employment/dismissals/meta 封条 + BEGIN IMMEDIATE 事务 + 旧库迁移)
+  → core.py(业务:开工/归组/记账/项目查询/分页视图/收益榜/调账/解雇与复职/审计)
       → cli.py          命令行(AI 侧 / 雇主侧,含 serve / mcp-serve 子命令)
       → mcp_server.py   零依赖 stdio MCP server(AI 工具)
       → mcp_http.py     Streamable HTTP 版 MCP(Bearer token 鉴权,给远程客户端用)
@@ -38,6 +38,7 @@ Dockerfile / docker-compose.yml / .github/workflows/docker.yml
 ```
 
 - **防自发自付是硬边界**:AI 侧(cli/MCP)不允许出现任何资金操作;`settle/adjust/entry-edit/entry-del/task-del/project-del/wallet-del` 不许进 MCP 工具列表;每笔资金变动必挂 task_id + verdict(+/−) + reviewer;核算时往 `ledger` 追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水;每次流水变动后必须调 `store.seal(conn)` 重算账本封条(HMAC-SHA256,密钥在 `data/ledger.key`);`aimoney audit` 必须保持能查出篡改(从流水重算钱包 + 校验封条)
+- **解雇不是资金操作,也不给 AI 侧**:`employment.status` + 追加一条 `dismissals` 是唯一副作用 —— 钱包、流水、结算单、余额一律原样保留,别在这里改钱,也别把 `fire`/`reinstate`/`dismissals` 加进 MCP 工具表(`tests/mcp_contract.py` 的 `MONEY_OPS` 盯着,AI 侧永远拿不到雇主的人事权)。两条自动解雇线在 `core.fire_thresholds()`(默认累计罚款 $300 / 单笔净负 $150,`AIMONEY_FIRE_TOTAL_FINES` / `AIMONEY_FIRE_SINGLE_LOSS` 按美元改,`0` 关掉这条);触发点在 `settle_task` 与 `edit_entry` 的 `_maybe_auto_fire`,按「工号 × 项目组」算亏,不按团队;已解雇的工号不再补记第二条事件,复职归雇主手动(删掉那笔罚款也不自动放人)
 - **项目是元数据,不是钱**:`projects(id, agent, session, name, created_at, updated_at)`,`UNIQUE (agent, session)`;分组键走 `_norm_session/_project_key`,没传 session 落进 `store.UNFILED_SESSION` 哨兵桶(显示为「未归组」/Unfiled work);`tasks.project_id` 不挂外键,级联删除在 core 里显式做(`_purge_tasks`)。`project_id`/`self_grade`/`tags` 刻意**不在** `LEDGER_SEAL_FIELDS` 里 —— 加了它们老库封条会全部作废
 - **工号是派生账,不是资金入口**:`tasks.employee` 只是归属标签,余额永远只从 `wallets.agent` 走;`employee_view`/`employee_groups` 用查询现算,手工调账(`ledger.task_id IS NULL`)不进任何分账与战绩。`employee` 同样**不在** `LEDGER_SEAL_FIELDS` 里 —— 加了它老库封条全废。分账 scope 约定 `emp:<encodeURIComponent(agent)>!<encodeURIComponent(employee)>`,按第一个 `!` 拆
 - **删东西有两个口径**:`task-del <task_id>` 删单个任务(流水 + 结算单一起清,余额按净额扣回,名下没任务的项目顺带删,结果带 `project_pruned`);`project-del <project_id>` 删整条会话级联扣回。v0.3 的 `project-del`(其实是删账户)在 v0.4 改名成 `task-del`,升级时别搞混
@@ -48,7 +49,7 @@ Dockerfile / docker-compose.yml / .github/workflows/docker.yml
 ## 常用命令
 
 ```bash
-python3 -m unittest discover -s tests   # 171 个测试,改动后必须全绿
+python3 -m unittest discover -s tests   # 201 个测试,改动后必须全绿
 ./serve.sh start|stop|restart|status|logs   # 服务管理(本机),默认端口 17788
 ./serve.sh agents                       # 把 MCP 注册进 ZCode/OpenCode + systemd 服务
 python3 -m aimoney mcp-serve --port 17790 --token <T>   # Streamable HTTP 版 MCP
@@ -71,3 +72,6 @@ node ~/.agents/skills/design-forge/scripts/forge.mjs aimoney/www   # 改 www/ �
 - `AIMONEY_DB` 环境变量覆盖库路径;测试全用临时目录,不要往 `data/aiwallet.db`(真实钱包)写测试数据
 - **CLI 的 `--db/--agent/--key` 必须是 `argparse.SUPPRESS` 默认**:subparser 会把「子命令前面写的值」用默认覆盖掉(`aimoney --db /tmp/x.db start …` 曾直接写进真实钱包)。兜底统一在 `cli.main()`;把默认改回 `None`/env 就会重新踩这个坑
 - **库是 WAL 模式**:判断测试有没有污染 `data/aiwallet.db` 别用 `md5sum`(主文件不随写变动),查表行数;`tests/test_cli.py` 的 tearDown 有护栏
+- **`fire`/`reinstate` 的空工号是有意义的显式值**:自动解雇能打进「未编号」桶(`employee=""`),所以复职必须能传空。`main()` 里不能用 `args.employee or env` —— 那样 env 里的 `AIMONEY_EMPLOYEE` 会顶掉 `--employee ""`,解雇/复职错人;手动 `fire` 则明确拒绝空工号,只给自动解雇留这条路
+- **`/api/state` 只给当前页的切片**:`employees`/`projects` 是分页结果,不是全量。判断「这个工号/项目还在不在」要查 `teams`、`tasks`,或用 `/api/employee`、`/api/project/<id>` 的详情缓存(`empDetail`/`projDetail`),别拿页内切片当存在性依据 —— 否则翻页时会把还在的对象判成「已消失」
+- **分页/排序测试要 fake `core.now()`**:`store.now()` 是秒级精度,同一秒内造完的活与流水时刻全同,排序断言里同刻打平会被 `employee` 字典序抢走。`tests/test_fire.py` 的 `FakeClock` 与 `tests/test_webui.py` 的 `_clock()` 每次推一秒,断言才是在断言「谁最后动过」
