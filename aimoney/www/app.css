@@ -596,6 +596,14 @@ a {
 /* 面板与翻页条之间留一层间距;面板本身已经挂过 rows-panel/acct-projects,这里只管间距 */
 .tabpanel { display: flex; flex-direction: column; gap: var(--space-3); }
 
+/* UA 的 [hidden]{display:none} 是属性选择器(0,1,0),被上面这两条 display:flex
+   盖掉 —— 同样特异性,后来者胜,于是 hidden 形同虚设:两个标签页会同时露出来。
+   记账台的显示开关全靠 .hidden(JS 不删元素),所以自带 display 的容器都要自己
+   补一条 [hidden](0,2,0 压得住自己的 display)。加新 flex/grid 容器时若它会被
+   hidden 切换,照办。 */
+.pager[hidden],
+.tabpanel[hidden] { display: none; }
+
 /* 已解雇的行灰一档:徽标已经说明状态了,别再用 hover 变色误导成「可操作」。
    灰一档不能压文字对比度 —— 用 opacity 会连 token 一起淡掉,所以只改不透明度到 0.85,
    并且底色不变,文字仍走 --ink。 */
@@ -1293,9 +1301,8 @@ footer code { font-family: var(--font-mono); }
 
   .rail-rows { flex-direction: row; gap: var(--space-2); }
 
-  /* 横向 rail 只留项目组行:工号明细在右栏的「该项目组下的工号」里看,
-     手机用户不需要在横向滚动条里滚一堆工号 */
-  .rail-emps { display: none; }
+  /* 横向 rail 只留项目组行(rail-emps 已经删掉了,工号明细在账户页的标签页里看,
+     手机用户不需要在横向滚动条里滚一堆工号) */
 
   /* 项目组行外面套了一层 group,而上面那条 flex:0 0 200px 在竖向 flex 里
      会变成「高度 200px」—— 宽度交给组,行自己按内容走 */

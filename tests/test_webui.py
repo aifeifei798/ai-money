@@ -127,6 +127,24 @@ class WebuiTest(unittest.TestCase):
         self.assertIn(b'id="delProjectGroup"', body)         # 项目视图里的整组删除
         self.assertNotIn(b'id="delProject"', body)           # v0.3 旧名已消失
 
+    def test_assets_are_not_heuristically_cached(self):
+        """css/js 必须带 `Cache-Control: no-store`。
+
+        UA 在没有缓存头时会启发式缓存 css/js,「改完刷新还是旧样式」就是这次标签页
+        bug 的现场(两个 tabpanel 都 display:flex,hidden 被盖住)。记账台是本机单人
+        工具,缓存省下的那点字节不值得换来这种现场。顺带断言 `[hidden]` 兜底还在:
+        任何自带 display 的容器被 hidden 切换,都要自己补一条 `[hidden]{display:none}`。
+        """
+        for path in ("/app.css", "/app.js", "/api/state"):
+            status, body, headers = self.get_with_headers(path)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("Cache-Control"), "no-store", f"{path} 没带 no-store")
+
+        _, css, _ = self.get_with_headers("/app.css")
+        css = css.decode()
+        for sel in ("tabpanel", "pager"):   # 这两条是标签页互斥的前提
+            self.assertIn(f".{sel}[hidden]", css, f"app.css 缺 .{sel}[hidden] 兜底")
+
     def test_state_api_readonly(self):
         status, body = self.get("/api/state")
         data = json.loads(body)

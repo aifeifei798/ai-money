@@ -127,7 +127,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Content-Security-Policy", CSP)
-        if ctype.startswith("text/html") or ctype.startswith("application/json"):
+        # html / json / css / js 一律 no-store:记账台是本机单人工具,缓存省下的那点流量
+        # 不值得换来「改了样式怎么没生效」——UA 在没有缓存头时会启发式缓存 css/js,
+        # 只有硬刷新才干净;带版本号又得改 index.html,不如直接不缓存。
+        if ctype.startswith(("text/html", "text/css", "text/javascript",
+                             "application/javascript", "application/json")):
             self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)

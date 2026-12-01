@@ -49,7 +49,7 @@ Dockerfile / docker-compose.yml / .github/workflows/docker.yml
 ## 常用命令
 
 ```bash
-python3 -m unittest discover -s tests   # 201 个测试,改动后必须全绿
+python3 -m unittest discover -s tests   # 202 个测试,改动后必须全绿
 ./serve.sh start|stop|restart|status|logs   # 服务管理(本机),默认端口 17788
 ./serve.sh agents                       # 把 MCP 注册进 ZCode/OpenCode + systemd 服务
 python3 -m aimoney mcp-serve --port 17790 --token <T>   # Streamable HTTP 版 MCP
@@ -75,3 +75,4 @@ node ~/.agents/skills/design-forge/scripts/forge.mjs aimoney/www   # 改 www/ �
 - **`fire`/`reinstate` 的空工号是有意义的显式值**:自动解雇能打进「未编号」桶(`employee=""`),所以复职必须能传空。`main()` 里不能用 `args.employee or env` —— 那样 env 里的 `AIMONEY_EMPLOYEE` 会顶掉 `--employee ""`,解雇/复职错人;手动 `fire` 则明确拒绝空工号,只给自动解雇留这条路
 - **`/api/state` 只给当前页的切片**:`employees`/`projects` 是分页结果,不是全量。判断「这个工号/项目还在不在」要查 `teams`、`tasks`,或用 `/api/employee`、`/api/project/<id>` 的详情缓存(`empDetail`/`projDetail`),别拿页内切片当存在性依据 —— 否则翻页时会把还在的对象判成「已消失」
 - **分页/排序测试要 fake `core.now()`**:`store.now()` 是秒级精度,同一秒内造完的活与流水时刻全同,排序断言里同刻打平会被 `employee` 字典序抢走。`tests/test_fire.py` 的 `FakeClock` 与 `tests/test_webui.py` 的 `_clock()` 每次推一秒,断言才是在断言「谁最后动过」
+- **自带 `display` 的容器被 `hidden` 切换时必须自己补 `[hidden]`**:UA 的 `[hidden]{display:none}` 是属性选择器(0,1,0),被同样 0,1,0 的 `.tabpanel{display:flex}` / `.pager{display:flex}` 盖掉(作者样式后来者胜),结果 `hidden` 形同虚设 —— 两个标签页会同时露出来。改样式时新加 flex/grid 容器若会被 JS 的 `.hidden` 切换,就写一条 `.x[hidden]{display: none}`(`tests/test_webui.py::test_assets_are_not_heuristically_cached` 盯着 tabpanel/pager 这两条)。同理 roving tabindex:整组只能有一个 `tabIndex=0`,两边都写 `on ? 0 : -1` 会让键盘进不去或两个都可 Tab 到

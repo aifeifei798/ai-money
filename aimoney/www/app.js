@@ -947,8 +947,12 @@ function renderTabs() {
   const on = acctTab === "employees";
   emp.setAttribute("aria-selected", on ? "true" : "false");
   proj.setAttribute("aria-selected", on ? "false" : "true");
+  /* roving tabindex:整组只留一个停靠点 —— 选中那个 0,另一个 -1。
+     原来两条都写 on ? 0 : -1,结果「选中态」两边一样:工号标签页时两个都可 Tab
+     到(读屏会念到两个都 selected 之外的可聚焦项),项目标签页时两个都是 -1,
+     整组键盘根本进不去。 */
   emp.tabIndex = on ? 0 : -1;
-  proj.tabIndex = on ? 0 : -1;
+  proj.tabIndex = on ? -1 : 0;
   $("#acctEmpSec").hidden = !on;
   $("#acctProjectsSec").hidden = on;
   $("#tabEmpCount").textContent = t("tabEmpCount", { n: (state && state.employee_total) || 0 });
