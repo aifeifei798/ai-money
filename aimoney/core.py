@@ -1041,6 +1041,11 @@ class AImoney:
         # 封条:流水必须与哈希链一致 —— 直接改库(不经 core)必被发现
         sealed = self.store.verify_seal()
         if not sealed:
+            # 升级期间新旧二进制混跑:老版本记的账只刷新 legacy 摘要、不碰链,链会落后。
+            # legacy 摘要能证明整本账没被动过 → 补链(对不上就不修,不洗白)。
+            with self.store.tx() as conn:
+                sealed = self.store.repair_chain(conn)
+        if not sealed:
             problems.append(
                 "账本封条不符或缺失:流水可能被直接改库(改库时封条未重算,"
                 "或库与封条密钥目录不同步)")

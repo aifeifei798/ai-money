@@ -447,6 +447,11 @@ class Store:
             if mx == last and len(new) == 0 and rows == n_rows:
                 return head                       # 这条事务没动流水
             if mx != last + len(new) or rows + len(new) != n_rows:
+                # 链失配有两种可能:①有人绕过 core 改流水;②另一个二进制记了账 ——
+                # 老版本只维护 legacy 全表摘要、不碰链,升级期间新旧混用就会这样。
+                # 用 legacy 摘要区分:它等于当前流水的摘要 = 整本账没被动过,补链即可。
+                if self._legacy_matches(conn):
+                    return self._chain_rebuild(conn, clear_alarm=True)
                 self._meta_upsert(conn, [(LEDGER_CHAIN_ALARM,
                                           f"链尾 {last} / 已封 {rows} 行,"
                                           f"库里最大 id {mx} / 共 {n_rows} 行"
@@ -483,6 +488,30 @@ class Store:
         """这张库已经用上哈希链了吗(老库还没升级就是 False)。"""
         return self.q1("SELECT 1 FROM meta WHERE key=?",
                        (LEDGER_CHAIN_KEY,)) is not None
+
+    def _legacy_matches(self, conn: sqlite3.Connection) -> bool:
+        """库里存的 legacy 摘要是否等于**当前**流水的摘要(有密钥才算得出,没密钥不算)。
+
+        对得上 = 整本账没被绕过 core 改过。注意存着的摘要可能滞后(只有写事务会刷新它),
+        这里比的是「现算 vs 存值」,滞后不会造成假阳性 —— 只有真没动过才相等。
+        """
+        stored = conn.execute("SELECT value FROM meta WHERE key=?",
+                              (LEDGER_SEAL_KEY,)).fetchone()
+        if stored is None:
+            return False
+        return hmac.compare_digest(stored["value"], self.ledger_digest(conn))
+
+    def repair_chain(self, conn: sqlite3.Connection) -> bool:
+        """链失配时的补救:legacy 摘要能证明账没被动过 → 重走链并清掉告警。
+
+        给 `audit()` 用 —— 升级期间新旧二进制混跑:老版本记的账只刷新 legacy 摘要、
+        不碰链,新版本的链会落后。账是真的,没必要报「封条不符」。
+        legacy 摘要也对不上时什么都不做,返回 False(不洗白)。
+        """
+        if not self._legacy_matches(conn):
+            return False
+        self._chain_rebuild(conn, clear_alarm=True)
+        return True
 
     def verify_seal(self) -> bool:
         """封条是否完好 —— 全量重走链比对。

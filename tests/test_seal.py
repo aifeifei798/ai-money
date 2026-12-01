@@ -522,5 +522,66 @@ class IncrementalSealTest(unittest.TestCase):
         self.assertEqual(self.legacy_digest_in_meta(), before)
 
 
+    def legacy_write(self, sql: str, args: tuple = ()) -> None:
+        """照**老版本**的写法动库:改完流水只重算 legacy 全表摘要,完全不碰链。
+
+        升级期间新旧二进制混跑就是这个形状(记账台是老进程,CLI/MCP 已是新的)。
+        """
+        conn = sqlite3.connect(self.db)
+        conn.row_factory = sqlite3.Row
+        conn.execute(sql, args)
+        digest = self.m.store.ledger_digest(conn)
+        conn.execute("INSERT INTO meta(key,value) VALUES('ledger_seal',?)"
+                     " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (digest,))
+        conn.commit()
+        conn.close()
+
+    def test_legacy_binary_append_repairs_chain_without_alarm(self):
+        """老版本追加一笔(只刷 legacy 摘要):链落后,但账是真的 —— audit 补链,不报封条不符。"""
+        self.task()
+        self.m.settle_task(1, 300, "工资", "boss")
+        self.fill(30)
+        chain_before = self.state()
+        self.legacy_write("INSERT INTO ledger(ts,agent,amount,kind,task_id,verdict,"
+                          " reviewer,memo) VALUES('2026-11-29 00:00:00','coder',0,'pay',"
+                          " 1,'+','boss','legacy 记一笔')")
+        self.assertFalse(self.m.store.verify_seal())     # 链确实落后了
+
+        audit = self.m.audit()
+        self.assertTrue(audit["ok"], audit["problems"])
+        self.assertIsNone(self.m.store.seal_alarm())
+        self.assertGreater(self.state()[1], chain_before[1])   # 链被补上了
+
+        # 补完之后新代码照常记账,一切正常
+        self.m.settle_task(1, 100, "新代码记一笔", "boss")
+        self.assertTrue(self.m.audit()["ok"])
+        self.assertTrue(self.m.store.verify_seal())
+
+    def test_legacy_binary_delete_repairs_chain_without_alarm(self):
+        """老版本 `task-del` 会删流水并刷 legacy 摘要;新代码不能把它判成越权。"""
+        self.fill(40)
+        self.legacy_write("DELETE FROM ledger WHERE task_id=(SELECT MIN(task_id) FROM ledger)")
+        self.assertFalse(self.m.store.verify_seal())
+        audit = self.m.audit()
+        self.assertTrue(audit["ok"], audit["problems"])
+        self.assertIsNone(self.m.store.seal_alarm())
+        self.assertTrue(self.m.store.verify_seal())
+
+    def test_tampered_legacy_digest_still_falls_to_alarm(self):
+        """有人绕过 core 删行、顺手伪造一份 legacy 摘要(但密钥不在手):不洗白。"""
+        self.fill(40)
+        conn = sqlite3.connect(self.db)
+        conn.execute("DELETE FROM ledger WHERE id=1")          # 绕过 core 删一行
+        conn.execute("INSERT INTO meta(key,value) VALUES('ledger_seal','deadbeef')"
+                    " ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        conn.commit()
+        conn.close()
+        self.m.settle_task(1, 100, "一笔", "boss")             # 链失配 → 写告警
+        self.assertIsNotNone(self.m.store.seal_alarm())
+        audit = self.m.audit()
+        self.assertFalse(audit["ok"])
+        self.assertTrue(any("封条" in x for x in audit["problems"]), audit["problems"])
+
+
 if __name__ == "__main__":
     unittest.main()
