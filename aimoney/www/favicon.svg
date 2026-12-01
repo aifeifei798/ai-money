@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="aimoney">
+  <!-- 站点图标。配色与 forge-tokens.css 的两套配方一致(亮 = Apple 蓝底白字,暗 = 亮蓝底深墨字);
+       标签页明暗跟随系统,所以按 prefers-color-scheme 各给一版 —— 媒体查询不命中时走亮色版。 -->
+  <style>
+    .plate { fill: #0071e3; }
+    .mark { fill: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .plate { fill: oklch(80% 0.14 195); }
+      .mark { fill: oklch(17% 0.015 250); }
+    }
+  </style>
+  <rect width="32" height="32" rx="8" class="plate" />
+  <text x="16" y="25.2" text-anchor="middle" class="mark"
+        font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif"
+        font-size="22" font-weight="700">$</text>
+</svg>

@@ -314,12 +314,20 @@ a {
   margin-bottom: var(--space-2);
   border-bottom: 1px solid var(--hairline);
   border-radius: var(--radius-md) var(--radius-md) 0 0;
+  /* 显式区域。之前靠自动排布 + grid-row:1/span 2,Chrome 把金额排进了第 1 列,
+     读起来变成「+$2,230.00 All teams」——金额跑到了名字前面。 */
+  grid-template-areas:
+    "label net"
+    "sub sub";
 }
 
-.rail-all-label { font-weight: 600; }
+.rail-all-label {
+  grid-area: label;
+  font-weight: 600;
+}
 
 .rail-all-net {
-  grid-row: 1 / span 2;
+  grid-area: net;
   justify-self: end;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -328,7 +336,7 @@ a {
 }
 
 .rail-all-sub {
-  grid-column: 1 / -1;
+  grid-area: sub;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--muted);
@@ -404,10 +412,12 @@ a {
 .scope-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: var(--text-2xl);
+  font-size: var(--text-xl);
   font-weight: 600;
   letter-spacing: var(--tracking-display);
   line-height: 1.15;
+  /* 中文标题别把「问题」拆到两行 */
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
@@ -425,7 +435,8 @@ a {
   border-radius: var(--radius-lg);
   background: var(--paper-alt);
   padding: var(--space-5);
-  gap: var(--space-4);
+  /* 3 个 40px 的等宽数字在 1fr 列里会挨到贴脸,列间距给到 24px */
+  gap: var(--space-5) var(--space-6);
 }
 
 .split-cell {
@@ -474,7 +485,9 @@ a {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-4);
+  /* 长统计行（收益榜的分类汇总）不该挤标题：放不下就自己换一行 */
+  flex-wrap: wrap;
   margin-bottom: var(--space-3);
 }
 
@@ -624,6 +637,10 @@ a {
 
 .pos { color: var(--ok); }
 .neg { color: var(--danger); }
+
+/* 判定词染色:好评/差评靠颜色走,不用 emoji 当图标(craft:图形语言统一) */
+.title small .v-good { color: var(--ok); }
+.title small .v-bad { color: var(--danger); }
 
 .money-big { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
 .money-sub {
@@ -826,6 +843,10 @@ select[aria-invalid="true"] { border-color: var(--danger); }
 }
 
 .meta b { color: var(--ink); font-weight: 500; }
+
+/* 工号是 mono 串(父级 overflow-wrap: anywhere 会把 ses_dd0f… 和 wrP9 拆成两行)。
+   让它当整体换行 —— 掐过的短值本来就窄,不撑破行宽。 */
+.emp-id { white-space: nowrap; }
 
 /* ---- 交活自述(AI finish_work 留的痕,雇主看它决定加还是扣) ---- */
 
@@ -1177,6 +1198,8 @@ footer code { font-family: var(--font-mono); }
 
   .split-bar { grid-template-columns: minmax(0, 1fr); }
   .review-card { grid-template-columns: minmax(0, 1fr); }
+  /* 单列时净额独占一行:数字与它的注解一起靠右（原来数字靠右、注解靠左，读起来断开） */
+  .review-card > div:last-child { text-align: right; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .edit-form { grid-template-columns: minmax(0, 1fr); }
   .rail-scroll::-webkit-scrollbar { height: 8px; }
@@ -1186,9 +1209,31 @@ footer code { font-family: var(--font-mono); }
   .wrap { padding-inline: var(--space-4); }
   .topbar-inner { padding-block: var(--space-2); }
 
-  .ledger .row:not(.entry-row) { grid-template-columns: minmax(0, 1fr) auto; }
-  .ledger .row:not(.entry-row) .id,
-  .ledger .row:not(.entry-row) .kind { display: none; }
+  /* 分账条在手机上收成 2 列:收入/罚款并排,净额独占一行(它是主角)。
+     nth-child 依赖 app.js 里 cells 的固定顺序 income→fines→net,改顺序时要同步。 */
+  .split-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .split-bar .split-cell:nth-child(3) { grid-column: 1 / -1; }
+
+  /* 手机上流水不丢时间:「时间 · 类型」挤第一行,主体与工号明细走第二行。
+     （旧规则把 .id/.kind 整个 display:none,等于把时间和工资/罚款一起删了。） */
+  .ledger .row:not(.entry-row) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "ts kind money"
+      "title title title";
+  }
+  .ledger .row:not(.entry-row) .id { grid-area: ts; }
+  .ledger .row:not(.entry-row) .kind { grid-area: kind; justify-self: end; }
+  .ledger .row:not(.entry-row) .title { grid-area: title; }
+  .ledger .row:not(.entry-row) .money { grid-area: money; }
+
+  /* 收益榜:任务编号(#N)在手机上没意义,分类要留着 —— 它是这一行的主题 */
+  .board-list .row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .board-list .row .id { display: none; }
+
+  /* 任务行同理:留分类,只藏编号 */
+  .acct-projects .row-btn.has-meta { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .acct-projects .row-btn.has-meta .id { display: none; }
 
   /* 手机上条目行分两层:上层「工资/罚款 + 金额」,下层「时间 + 评语 + 操作」。
      金额靠右跟标签同一行,不用在 360px 里挤成一列窄条。 */
@@ -1202,14 +1247,6 @@ footer code { font-family: var(--font-mono); }
   .entry-row .title { grid-area: title; }
   .entry-row .money { grid-area: money; }
   .entry-ops { grid-area: ops; }
-
-  .board-list .row { grid-template-columns: minmax(0, 1fr) auto; }
-  .board-list .row .id,
-  .board-list .row .cat { display: none; }
-
-  .acct-projects .row-btn.has-meta { grid-template-columns: minmax(0, 1fr) auto; }
-  .acct-projects .row-btn .id,
-  .acct-projects .row-btn .cat { display: none; }
 
   .split-num { font-size: var(--text-xl); }
   .money-big { font-size: var(--text-xl); }

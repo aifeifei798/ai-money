@@ -498,8 +498,8 @@ function rollMoney(node, text) {
 }
 
 const VERDICT_LABEL = {
-  "+": { en: "👍 good", zh: "好评 ✅" },
-  "-": { en: "👎 bad", zh: "差评 ❌" },
+  "+": { en: "good", zh: "好评" },
+  "-": { en: "bad", zh: "差评" },
 };
 
 /* 扣分/表扬标签:ledger.tags 存逗号串(见 core.py 的 _norm_tags)。
@@ -654,6 +654,24 @@ function employeeAlive(agent, employee) {
   return taskList().some((x) => x.assignee === agent && (x.employee || "") === emp);
 }
 const empLabel = (employee) => employee || t("unnumbered");
+
+/* 工号没显式声明时就是 session id(ses_ 开头 30+ 字符),原样贴进行里会把整行撑爆、
+   还会逼出折行。展示时掐中间留前后各 4 位,完整值放 title 悬停可见;
+   aria-label 一律给全值(读屏要的是完整标识)。 */
+const LONG_ID = /^([A-Za-z]{3,6})_([0-9a-z]{16,})$/i;
+function empShort(employee) {
+  const s = empLabel(employee);
+  const m = LONG_ID.exec(s);
+  return m ? m[1] + "_" + m[2].slice(0, 4) + "…" + m[2].slice(-4) : s;
+}
+/* 带 tooltip 的工号片段:被掐过才挂 title,免得给短名字挂个一样的悬停。
+   prefix 拼在短工号前面(如「工号 」),整段仍然只有一个节点。 */
+function empSpan(tag, cls, employee, prefix) {
+  const short = empShort(employee);
+  const n = el(tag, cls, (prefix || "") + short);
+  if (short !== empLabel(employee)) n.title = empLabel(employee);
+  return n;
+}
 /* 好评率:null = 还没有 +/- 判定,别显示成 0%(会被读成「差评率 100%」) */
 function goodRateText(r) {
   return r && r.good_rate != null ? Math.round(r.good_rate * 100) + "%" : t("noVerdict");
@@ -863,7 +881,7 @@ function railEmpRow(acct, e) {
   row.tabIndex = on ? 0 : -1;
 
   const main = el("div", "rail-emp-main");
-  main.appendChild(el("span", "rail-emp-id", empLabel(e.employee)));
+  main.appendChild(empSpan("span", "rail-emp-id", e.employee));
   const bits = [t("goodRateLabel") + " " + goodRateText(e)];
   bits.push(t("reputationLabel") + " " + (e.reputation ?? 1).toFixed(2));
   bits.push(t("streakLabel") + " " + (e.streak || 0));
@@ -1029,10 +1047,12 @@ function renderScopeHead() {
   $("#scopeTitle").textContent = isAll
     ? t("scopeAllTitle")
     : kind === "acct" ? (acct ? acct.agent : t("accountMissing"))
-    : kind === "emp" ? empLabel(empRef.employee)
+    : kind === "emp" ? empShort(empRef.employee)
     : kind === "project"
       ? (project ? projectDisplayName(project) : t("projectMissing"))
       : (task ? task.title || t("untitledTask") : t("taskMissing"));
+  /* 工号被掐过时把全值挂到 title,长标题折行/悬停都能看出来 */
+  $("#scopeTitle").title = kind === "emp" ? empLabel(empRef.employee) : "";
   $("#scopeLede").textContent = isAll
     ? t("scopeAllLede")
     : kind === "acct" ? t("scopeAcctLede")
@@ -1104,6 +1124,18 @@ function renderRank() {
 
 const KIND = { pay: () => t("wage"), partial: () => t("partial"), penalty: () => t("fine"), adjust: () => t("adjust") };
 
+/* 判定去掉 emoji（craft：不用 emoji 当图标）。好评/差评靠颜色区分，
+   所以元信息行要能挂染色片段 —— metaBits 同时收字符串和节点。 */
+function metaBits(bits) {
+  const line = el("small", "", "");
+  bits.forEach((b, i) => {
+    if (i) line.appendChild(document.createTextNode(" · "));
+    if (typeof b === "string") line.appendChild(document.createTextNode(b));
+    else line.appendChild(b);
+  });
+  return line;
+}
+
 function renderLedger() {
   const box = $("#ledgerList");
   const rows = (state && state.ledger) || [];
@@ -1125,11 +1157,14 @@ function renderLedger() {
     title.appendChild(el("span", "", r.agent));
     const bits = [];
     const emp = r.task_id ? empOf.get(String(r.task_id)) : "";
-    if (emp) bits.push(t("employeeLabel") + " " + empLabel(emp));
+    if (emp) bits.push(empSpan("span", "emp-id", emp, t("employeeLabel") + " "));
     if (r.task_id) bits.push("#" + r.task_id);
-    if (r.verdict) bits.push(VERDICT_LABEL[r.verdict] ? VERDICT_LABEL[r.verdict][lang] : r.verdict);
+    if (r.verdict) {
+      const label = VERDICT_LABEL[r.verdict] ? VERDICT_LABEL[r.verdict][lang] : r.verdict;
+      bits.push(el("span", r.verdict === "+" ? "v-good" : "v-bad", label));
+    }
     if (r.memo) bits.push(r.memo);
-    title.appendChild(el("small", "", bits.join(" · ")));
+    title.appendChild(metaBits(bits));
     const chips = tagChips(splitTags(r.tags), r.amount >= 0);
     if (chips) title.appendChild(chips);
     row.appendChild(title);
@@ -1207,7 +1242,7 @@ function empRow(acct, e) {
   row.dataset.scope = empScope(acct.agent, e.employee);
 
   const title = el("div", "title");
-  title.appendChild(el("span", "", empLabel(e.employee)));
+  title.appendChild(empSpan("span", "emp-id", e.employee));
   const bits = [t("tasksInLabel", { n: e.tasks || 0 }),
     t("goodRateLabel") + " " + goodRateText(e),
     t("reputationLabel") + " " + (e.reputation ?? 1).toFixed(2)];
@@ -1308,7 +1343,7 @@ function renderEmployee() {
   const card = el("div", "review-card");
   const main = el("div", "review-main");
   const title = el("p", "review-title");
-  title.appendChild(el("span", "", empLabel(employee)));
+  title.appendChild(empSpan("span", "emp-id", employee));
   title.appendChild(el("span", "review-cat", t("employeeLabel")));
   main.appendChild(title);
 
@@ -1559,7 +1594,7 @@ function renderDetail() {
   if (task.status) meta.appendChild(el("span", "", " · " + t("statusLabel") + " " + el("b", "", task.status).textContent));
   if (task.employee) {
     meta.appendChild(el("span", "", " · " + t("employeeLabel") + " "));
-    meta.appendChild(el("b", "", empLabel(task.employee)));
+    meta.appendChild(empSpan("b", "emp-id", task.employee));
   }
   if (task.desc) meta.appendChild(el("span", "", " · " + task.desc));
   main.appendChild(meta);
