@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -441,6 +442,73 @@ class CliTest(unittest.TestCase):
         m = AImoney(self.db)
         self.assertEqual(m.wallet("bot")["balance"], 5000)
         self.assertTrue(m.audit()["ok"])
+
+    # ---------- 人事:fire / reinstate ----------
+
+    def test_fire_needs_key_and_keeps_the_ledger(self):
+        run(["--db", str(self.db), "start", "--title", "要被解雇的活",
+             "--bounty", "100", "--agent", "bot", "--employee", "w-01"])
+        run(["--key", KEY, "--db", str(self.db), "settle", "1", "+50"])
+        m = AImoney(self.db)
+        before = m.wallet("bot")["balance"]
+
+        with patch.dict(os.environ, {"AIMONEY_ADMIN_KEY": ""}):
+            out, code = run(["fire", "bot", "--employee", "w-01"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("缺少雇主密钥", out)
+        self.assertEqual(m.employment_status("bot", "w-01")["status"], "active")
+
+        out, code = run(["--key", KEY, "--db", str(self.db),
+                         "dismiss", "bot", "--employee", "w-01",
+                         "--reason", "连续两次没交验证"])
+        self.assertEqual(code, 0, out)          # dismiss 是 fire 的别名
+        self.assertIn("已解雇", out)
+        self.assertIn("连续两次没交验证", out)
+        self.assertEqual(m.wallet("bot")["balance"], before)   # 钱原样
+        self.assertEqual(m.employment_status("bot", "w-01")["status"], "dismissed")
+
+        out, _ = run(["--db", str(self.db), "--agent", "bot",
+                      "start", "--title", "复职前接活", "--bounty", "100",
+                      "--employee", "w-01"])
+        self.assertIn("已被 bot 解雇", out)     # 工号被拉黑,但队友不受牵连
+
+    def test_reinstate_back_to_work(self):
+        run(["--db", str(self.db), "start", "--title", "干活",
+             "--bounty", "100", "--agent", "bot", "--employee", "w-01"])
+        run(["--key", KEY, "--db", str(self.db), "fire", "bot", "--employee", "w-01"])
+        out, code = run(["--key", KEY, "--db", str(self.db), "reinstate", "bot",
+                         "--employee", "w-01", "--reason", "雇主复核后放人"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("已复职", out)
+        self.assertIn("雇主复核后放人", out)
+        self.assertEqual(AImoney(self.db).employment_status("bot", "w-01")["status"], "active")
+
+        out, _ = run(["--db", str(self.db), "--agent", "bot",
+                      "start", "--title", "复职后接活", "--bounty", "100",
+                      "--employee", "w-01"])
+        self.assertIn("已开工", out)
+
+    def test_fire_rejects_empty_number_but_reinstate_can_use_it(self):
+        """空工号 = 「未编号」桶:手动解雇不许动它,复职可以(自动解雇会打到它)。"""
+        with patch.dict(os.environ, {"AIMONEY_FIRE_SINGLE_LOSS": "150"}):
+            run(["--db", str(self.db), "start", "--title", "没编号的活",
+                 "--bounty", "100", "--agent", "bot"])
+            out, code = run(["--key", KEY, "--db", str(self.db),
+                             "fire", "bot", "--employee", ""])
+            self.assertEqual(code, 1, out)
+            self.assertIn("未编号", out)          # 这个桶只能被自动解雇打中
+            run(["--key", KEY, "--db", str(self.db), "settle", "1", "-160"])
+        self.assertTrue(AImoney(self.db).is_dismissed("bot", ""))
+
+        # 复职要显式传空工号:env 里残留的工号不该顶掉它
+        with patch.dict(os.environ, {"AIMONEY_EMPLOYEE": "w-env"}):
+            out, code = run(["--key", KEY, "--db", str(self.db),
+                             "reinstate", "bot", "--employee", ""])
+        self.assertEqual(code, 0, out)
+        self.assertIn("未编号", out)
+        m = AImoney(self.db)
+        self.assertFalse(m.is_dismissed("bot", ""))
+        self.assertEqual(m.employment_status("bot", "w-env")["status"], "active")
 
 
 if __name__ == "__main__":

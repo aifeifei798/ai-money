@@ -16,6 +16,8 @@
 """
 from __future__ import annotations
 
+import os
+
 from . import paystub
 from .errors import CoreError
 from .identity import (MAX_EMPLOYEE_LEN, MAX_PROJECT_NAME_LEN, MAX_SESSION_LEN,
@@ -134,6 +136,41 @@ MAX_TAG_LEN = 12
 # AI 交活时的自评(纯留痕,不动钱、不动状态)
 SELF_GRADE_LABELS = {"good": "干好了", "ok": "还行", "bad": "砸了"}
 
+# ---------- 解雇阈值(自动解雇口径) ----------
+# 两条口径任一命中即自动解雇:
+#   · FIRE_TOTAL_FINES —— 该工号名下的**累计罚款**(长期烂活)
+#   · FIRE_SINGLE_LOSS —— **一笔流水**的负数金额(一次重大事故)
+# 阈值按美元写在环境变量里(与 CLI/MCP 的金额口径一致),设 0 = 关掉这条口径。
+# 自动解雇只**标记**员工(见 employment 表),不动任何钱与流水 —— 复职与否归雇主。
+FIRE_TOTAL_FINES_ENV = "AIMONEY_FIRE_TOTAL_FINES"
+FIRE_SINGLE_LOSS_ENV = "AIMONEY_FIRE_SINGLE_LOSS"
+FIRE_TOTAL_FINES_DEFAULT = 30000   # $300
+FIRE_SINGLE_LOSS_DEFAULT = 15000   # $150
+
+EMPLOYEE_STATUS_LABELS = {"active": "在职", "dismissed": "已解雇"}
+
+# 分页读接口的单页上限:前端传什么 size 都折到这里,免得拿 size 刷库
+PAGE_MAX = 50
+
+
+def fire_thresholds() -> tuple[int, int]:
+    """自动解雇的 (累计罚款线, 单笔净负线),单位:分。环境变量按美元写。"""
+    out = []
+    for env, raw, default in ((FIRE_TOTAL_FINES_ENV, os.environ.get(FIRE_TOTAL_FINES_ENV),
+                               FIRE_TOTAL_FINES_DEFAULT),
+                              (FIRE_SINGLE_LOSS_ENV, os.environ.get(FIRE_SINGLE_LOSS_ENV),
+                               FIRE_SINGLE_LOSS_DEFAULT)):
+        if raw is None or not str(raw).strip():
+            out.append(default)
+            continue
+        try:
+            fen = parse_money(raw)
+        except CoreError:
+            # 报错带变量名:两个变量都填了同一个垃圾值时别指错一个
+            raise CoreError(f"{env} 得是个金额(美元),收到 {raw!r}") from None
+        out.append(max(0, fen))   # 0 表示关掉这条口径
+    return out[0], out[1]
+
 
 def level_of(total_earned: int) -> dict:
     """累计收入 → 职级信息 {index, title, next, missing, maxed, task_band}。"""
@@ -200,6 +237,13 @@ class AImoney:
         warn = session_warning(session)
         with self.store.tx() as conn:
             self._ensure_wallet(conn, agent)
+            if self.is_dismissed(agent, emp, conn):
+                info = self._employment_row(conn, agent, emp)
+                raise CoreError(
+                    f"工号「{emp or '未编号'}」已被 {agent} 解雇"
+                    f"({info['fired_at']} · {info['reason'] or '未写原因'}),"
+                    f"不能再开工登记。复职要雇主做:"
+                    f"aimoney reinstate {agent} --employee {emp}")
             w = conn.execute("SELECT * FROM wallets WHERE agent=?",
                              (agent,)).fetchone()
             lvl = level_of(w["total_earned"])
@@ -356,11 +400,14 @@ class AImoney:
                 "SELECT COUNT(*) AS c FROM ledger WHERE task_id=?",
                 (task_id,)).fetchone()["c"]
 
+            # 解雇判定放在快照之前:工资条要带上「这次把你开掉了」,不是事后补的
+            fired = self._maybe_auto_fire(conn, agent, task["employee"], amount_fen)
             snapshot = self._snapshot(conn, agent, employee=task["employee"])
             body = paystub.render_settlement(
                 snapshot, dict(task), amount_fen, memo, reviewer,
                 net=net, entries=entries, tags=split_tags(tag_str),
-                project_name=self._project_name(conn, task["project_id"]))
+                project_name=self._project_name(conn, task["project_id"]),
+                fired=fired)
             conn.execute(
                 "INSERT INTO settlements(ts, agent, task_id, amount, verdict,"
                 " verdict_note, reviewer, body, ledger_id) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -414,11 +461,15 @@ class AImoney:
                 "SELECT COUNT(*) AS c FROM ledger WHERE task_id=?",
                 (task["id"],)).fetchone()["c"]
 
+            # 改流水也算事故:把小罚款改成大罚款不该绕过自动解雇线。
+            # 「复职」只由雇主手动做 —— 删掉罚款不会自动把人放回来。
+            fired = self._maybe_auto_fire(conn, agent, task["employee"], amount_fen)
             snapshot = self._snapshot(conn, agent, employee=task["employee"])
             body = paystub.render_settlement(
                 snapshot, dict(task), amount_fen, memo, reviewer,
                 net=net, entries=entries, tags=split_tags(tag_str),
-                project_name=self._project_name(conn, task["project_id"]))
+                project_name=self._project_name(conn, task["project_id"]),
+                fired=fired)
             conn.execute("DELETE FROM settlements WHERE ledger_id=?", (ledger_id,))
             conn.execute(
                 "INSERT INTO settlements(ts, agent, task_id, amount, verdict,"
@@ -567,6 +618,153 @@ class AImoney:
             conn.execute("DELETE FROM wallets WHERE agent=?", (agent,))
             self.store.seal(conn)
         return {"agent": agent, "removed_balance": w["balance"]}
+
+    # ---------- 人事:解雇 / 复职(雇主侧) ----------
+    #
+    # 解雇只改「这个工号还能不能接活」,不动钱、不动流水、不动封条:
+    # employment 表存当前状态,dismissals 表记每次事件(只追加)。账目永远留着,
+    # 复职后分账与信誉原样接着算 —— 断的是「接新活」,不是「历史」。
+
+    @staticmethod
+    def _employment_row(conn, agent: str, employee: str) -> dict:
+        """当前在职状态。没有行就是在职(默认态,不占存储)。"""
+        row = conn.execute(
+            "SELECT status, fired_at, fired_by, reason FROM employment"
+            " WHERE agent=? AND employee=?", (agent, employee)).fetchone()
+        if row is None:
+            return {"status": "active", "fired_at": None,
+                    "fired_by": None, "reason": ""}
+        return dict(row)
+
+    def employment_status(self, agent: str, employee: str) -> dict:
+        """某工号在某项目组的在职状态。没记录 = 在职。"""
+        emp = _norm_employee(employee)
+        with self.store.read() as conn:
+            return {"agent": agent, "employee": emp, **self._employment_row(conn, agent, emp)}
+
+    def is_dismissed(self, agent: str, employee: str, conn=None) -> bool:
+        """该工号是不是已被解雇。传 conn 就在调用方的事务里查(开工/核算热路径用)。"""
+        emp = _norm_employee(employee)
+        if conn is not None:
+            row = self._employment_row(conn, agent, emp)
+        else:
+            with self.store.read() as c:
+                row = self._employment_row(c, agent, emp)
+        return row["status"] == "dismissed"
+
+    def _dismiss(self, conn, agent: str, employee: str, reason: str,
+                 actor: str, mode: str, loss: int) -> dict:
+        """写解雇状态 + 事件流水(调用方必须在事务内)。已解雇的不重复记。"""
+        emp = _norm_employee(employee)
+        cur = self._employment_row(conn, agent, emp)
+        if cur["status"] == "dismissed":
+            return {"status": "dismissed", "already": True, "fired_at": cur["fired_at"]}
+        ts = now()
+        conn.execute(
+            "INSERT INTO employment(agent, employee, status, fired_at, fired_by, reason)"
+            " VALUES(?,?, 'dismissed', ?, ?, ?)"
+            " ON CONFLICT(agent, employee) DO UPDATE SET"
+            " status='dismissed', fired_at=excluded.fired_at,"
+            " fired_by=excluded.fired_by, reason=excluded.reason",
+            (agent, emp, ts, actor, reason[:300]))
+        conn.execute(
+            "INSERT INTO dismissals(ts, agent, employee, actor, mode, reason, loss)"
+            " VALUES(?,?,?,?,?,?,?)",
+            (ts, agent, emp, actor, mode, reason[:300], loss))
+        return {"status": "dismissed", "already": False, "fired_at": ts,
+                "reason": reason, "mode": mode, "actor": actor, "loss": loss}
+
+    def fire_employee(self, agent: str, employee: str, reason: str = "",
+                      actor: str = "employer") -> dict:
+        """雇主手动解雇一个工号。不动钱 —— 历史与余额原样留着。
+
+        解雇后该工号不能再 start_work;复职用 reinstate_employee。
+        """
+        emp = _norm_employee(employee)
+        if not emp:
+            raise CoreError("要解雇谁?employee 不能是空 —— 「未编号」桶是一堆没声明工号的散活,"
+                            "手动解雇它等于封掉这个项目组名下的所有散活。"
+                            f"若是自动解雇打到了它,放人用:aimoney reinstate {agent}"
+                            f" --employee \"\"")
+        with self.store.tx() as conn:
+            if conn.execute("SELECT 1 FROM wallets WHERE agent=?", (agent,)).fetchone() is None:
+                raise CoreError(f"项目组 {agent} 不存在 —— 没有它可解雇的人")
+            tasks = conn.execute(
+                "SELECT COUNT(*) AS c FROM tasks WHERE assignee=? AND employee=?",
+                (agent, emp)).fetchone()["c"]
+            if tasks == 0:
+                raise CoreError(f"{agent} 名下没有工号「{emp}」的任务 —— 先确认工号拼写")
+            res = self._dismiss(conn, agent, emp, reason.strip()[:300],
+                                actor, "manual", 0)
+            if res["already"]:
+                raise CoreError(f"工号「{emp}」已经是解雇状态"
+                                f"(解雇于 {res['fired_at']}) —— 要恢复用 reinstate")
+        return {"agent": agent, "employee": emp, **res}
+
+    def reinstate_employee(self, agent: str, employee: str, note: str = "",
+                           actor: str = "employer") -> dict:
+        """复职:状态回到 active,解雇事件标「已撤销」。账目不动。"""
+        emp = _norm_employee(employee)
+        with self.store.tx() as conn:
+            cur = self._employment_row(conn, agent, emp)
+            if cur["status"] != "dismissed":
+                raise CoreError(f"工号「{emp or '未编号'}」本来就在岗,不用复职")
+            ts = now()
+            conn.execute(
+                "UPDATE employment SET status='active', fired_at=NULL, fired_by=NULL,"
+                " reason='' WHERE agent=? AND employee=?", (agent, emp))
+            conn.execute(
+                "UPDATE dismissals SET undone=1, undone_ts=? WHERE agent=? AND employee=?"
+                " AND undone=0", (ts, agent, emp))
+            conn.execute(
+                "INSERT INTO dismissals(ts, agent, employee, actor, mode, reason, loss)"
+                " VALUES(?,?,?,?, 'reinstate', ?, 0)",
+                (ts, agent, emp, actor, note.strip()[:300]))
+        return {"agent": agent, "employee": emp, "status": "active",
+                "reinstate_at": ts, "note": note.strip()[:300]}
+
+    def dismissals(self, agent: str | None = None, employee: str | None = None,
+                   limit: int = 20) -> list[dict]:
+        """解雇/复职事件流水(最新在前)。人事记录,不是钱。"""
+        rows = self.store.q(
+            "SELECT * FROM dismissals WHERE (? IS NULL OR agent=?)"
+            " AND (? IS NULL OR employee=?) ORDER BY id DESC LIMIT ?",
+            (agent, agent, employee, employee, max(1, min(200, limit))))
+        return [dict(r) for r in rows]
+
+    def _auto_fire_reason(self, conn, agent: str, employee: str,
+                          amount_fen: int) -> tuple[int, str] | None:
+        """本次记账之后该工号是不是触达了自动解雇线。返回 (当时累计罚款, 原因)。"""
+        th_total, th_single = fire_thresholds()
+        if th_total <= 0 and th_single <= 0:
+            return None
+        sub = self._employee_stats(conn, agent, _norm_employee(employee))
+        fines = sub["fines"]
+        if th_total > 0 and fines >= th_total:
+            return fines, (f"累计罚款 {fmt(fines)} 触达自动解雇线 {fmt(th_total)}"
+                           f"(调 {FIRE_TOTAL_FINES_ENV} 改阈值)")
+        if th_single > 0 and amount_fen <= -th_single:
+            return fines, (f"单笔记账 −{fmt(-amount_fen)} 触达自动解雇线"
+                           f" {fmt(th_single)}(调 {FIRE_SINGLE_LOSS_ENV} 改阈值)")
+        return None
+
+    def _maybe_auto_fire(self, conn, agent: str, employee: str,
+                         amount_fen: int) -> str | None:
+        """流水落库后检查自动解雇;命中就标状态,返回给工资条看的那行说明。
+
+        只在「当前在职」时触发 —— 已经解雇的不重复记事件。复职与否归雇主手动,
+        事后改删流水不会自动把人放回来(否则纠错就等于悄悄放人)。
+        """
+        hit = self._auto_fire_reason(conn, agent, employee, amount_fen)
+        if hit is None:
+            return None
+        fines, reason = hit
+        res = self._dismiss(conn, agent, employee, reason, "system", "auto", fines)
+        if res["already"]:
+            return None
+        return (f"[🚪 已解雇] 工号 {employee or '未编号'} —— {reason}。"
+                f"账目与余额原样保留,不能再 start_work;要放人:aimoney reinstate"
+                f" {agent} --employee {employee}")
 
     def finish_work(self, task_id: int, agent: str, summary: str,
                     deliverable: str = "", self_grade=None) -> dict:
@@ -1030,9 +1228,40 @@ class AImoney:
 
     def employee_view(self, agent: str, employee: str | None = None,
                       session: str | None = None) -> dict:
-        """单个员工的分账档案(派生,不动钱)。"""
+        """单个员工的分账档案(派生,不动钱) + 在职状态。"""
+        emp = employee_of(employee, session)
         with self.store.read() as conn:
-            return self._employee_stats(conn, agent, employee_of(employee, session))
+            out = self._employee_stats(conn, agent, emp)
+            out.update(self._employment_row(conn, agent, emp))
+        return out
+
+    def team_summary(self) -> list[dict]:
+        """左栏的项目组行:钱包 + 工号数 + 已解雇数 + 项目数 + 最后活动时刻。
+
+        左栏的唯一单位 = 项目组(agent)。这里一次聚合出所有组,行数 = 钱包数 + 没钱包
+        但有活的组 —— 工号再多也不会撑爆。按「最后一次活动」降序,没活动的按组名排。
+        """
+        rows = self.store.q(
+            "SELECT a.agent AS agent,"
+            " COALESCE(w.balance, 0) AS balance,"
+            " COALESCE(w.total_earned, 0) AS total_earned,"
+            " COALESCE(w.streak, 0) AS streak,"
+            " w.agent IS NOT NULL AS has_wallet,"
+            " (SELECT COUNT(DISTINCT t.employee) FROM tasks t"
+            "  WHERE t.assignee = a.agent) AS employees,"
+            " (SELECT COUNT(*) FROM employment e WHERE e.agent = a.agent"
+            "  AND e.status = 'dismissed') AS dismissed,"
+            " (SELECT COUNT(*) FROM projects p WHERE p.agent = a.agent) AS projects,"
+            " COALESCE((SELECT MAX(x) FROM ("
+            "   SELECT MAX(t.created_at) AS x FROM tasks t WHERE t.assignee = a.agent"
+            "   UNION SELECT MAX(p.updated_at) FROM projects p WHERE p.agent = a.agent"
+            "   UNION SELECT MAX(l.ts) AS x FROM ledger l WHERE l.agent = a.agent"
+            " )), COALESCE(w.created_at, '')) AS last_activity"
+            " FROM (SELECT agent FROM wallets"
+            "       UNION SELECT DISTINCT assignee AS agent FROM tasks WHERE assignee <> '') a"
+            " LEFT JOIN wallets w ON w.agent = a.agent"
+            " ORDER BY last_activity DESC, a.agent ASC")
+        return [dict(r) for r in rows]
 
     def employee_groups(self, agent: str | None = None) -> list[dict]:
         """按 (项目组, 工号) 汇总所有员工:分账、好评率、连击 —— 记账台左栏用。
@@ -1058,6 +1287,9 @@ class AImoney:
         # 项目组是否「记过账」决定新工号是不是半档起步 —— 按 agent 查一次,别按行查
         team_fresh = {r["agent"]: r["c"] == 0 for r in self.store.q(
             "SELECT agent, COUNT(*) AS c FROM ledger GROUP BY agent")}
+        # 在职状态:employment 表没有行就是 active(默认态)。一次查完,别按行查。
+        dismissed = {r["agent"] + "\x00" + r["employee"] for r in self.store.q(
+            "SELECT agent, employee FROM employment WHERE status = 'dismissed'")}
         with self.store.read() as conn:
             for r in rows:
                 judged = r["goods"] + r["bads"]
@@ -1067,7 +1299,103 @@ class AImoney:
                 r["team_fresh"] = fresh
                 r["reputation"] = reputation_coef(r["entries"], r["goods"],
                                                   r["bads"], fresh)
+                r["status"] = ("dismissed"
+                               if r["agent"] + "\x00" + r["employee"] in dismissed
+                               else "active")
         return rows
+
+    # ---------- 分页视图(记账台左栏/标签页用) ----------
+    #
+    # 左栏不能是「全量」:一个项目组几百个工号/项目时,一次性返回会把首屏撑爆。
+    # 这两条都按「该名下最后一次活动的时刻」降序 —— 新的在前,老账留在后面翻。
+
+    PAGE_DEFAULT = 12
+
+    @staticmethod
+    def _page_args(page, size) -> tuple[int, int, int]:
+        """(页码, 每页条数, SQL offset)。size 折到 PAGE_MAX,别让人拿 size 刷库。"""
+        size = AImoney.PAGE_DEFAULT if not size else int(size)
+        size = max(1, min(PAGE_MAX, size))
+        p = 1 if page is None else max(1, int(page))
+        return p, size, (p - 1) * size
+
+    def employee_accounts(self, agent: str | None = None, page: int | None = 1,
+                          size: int | None = None) -> dict:
+        """员工分页:每个工号的分账 + 在职状态,按「该工号最后一次活动」降序。
+
+        agent=None → 所有项目组。返回 `{employees, page, pages, total, dismissed}`;
+        `total` 是该项目组名下的工号总数(含已解雇),前端用它算页码。
+        已解雇的照样返回(带 `status='dismissed'`),历史可查 —— 记账台只是把它们
+        排到「可指派」之外。
+        """
+        p, size, off = self._page_args(page, size)
+        rows = self.store.q(
+            "SELECT t.assignee AS agent, t.employee AS employee,"
+            " COUNT(DISTINCT t.id) AS tasks,"
+            " COALESCE(SUM(t.bounty),0) AS quoted,"
+            " SUM(t.submitted_at IS NOT NULL) AS delivered,"
+            " MIN(t.created_at) AS first_ts,"
+            " COALESCE(MAX(l.ts), MAX(t.created_at)) AS last_activity,"
+            " COALESCE(SUM(l.amount),0) AS net,"
+            " COALESCE(SUM(CASE WHEN l.amount > 0 THEN l.amount ELSE 0 END),0) AS earned,"
+            " COALESCE(SUM(CASE WHEN l.amount < 0 THEN -l.amount ELSE 0 END),0) AS fines,"
+            " COALESCE(SUM(CASE WHEN l.verdict = '+' THEN 1 ELSE 0 END),0) AS goods,"
+            " COALESCE(SUM(CASE WHEN l.verdict = '-' THEN 1 ELSE 0 END),0) AS bads,"
+            " COUNT(l.id) AS entries,"
+            " COALESCE(e.status, 'active') AS status, e.fired_at, e.fired_by, e.reason"
+            " FROM tasks t"
+            " LEFT JOIN ledger l ON l.task_id = t.id"
+            " LEFT JOIN employment e ON e.agent = t.assignee AND e.employee = t.employee"
+            " WHERE (? IS NULL OR t.assignee = ?)"
+            " GROUP BY t.assignee, t.employee"
+            " ORDER BY COALESCE(MAX(l.ts), MAX(t.created_at)) DESC, t.employee ASC"
+            " LIMIT ? OFFSET ?",
+            (agent, agent, size, off))
+        employees = [dict(r) for r in rows]
+        total = self.store.q1(
+            "SELECT COUNT(*) AS c FROM (SELECT 1 FROM tasks t"
+            " WHERE (? IS NULL OR t.assignee = ?)"
+            " GROUP BY t.assignee, t.employee)", (agent, agent))["c"]
+        dismissed = self.store.q1(
+            "SELECT COUNT(*) AS c FROM employment WHERE status = 'dismissed'"
+            " AND (? IS NULL OR agent = ?)", (agent, agent))["c"]
+        # 信誉口径要「项目组是不是刚开张」:按项目组查一次,不按行查
+        team_fresh = {r["agent"]: r["c"] == 0 for r in self.store.q(
+            "SELECT agent, COUNT(*) AS c FROM ledger GROUP BY agent")}
+        # 连击要顺着该工号的流水逐笔回溯(SQL 里不好算),按页查:每页最多 PAGE_MAX 次
+        with self.store.read() as conn:
+            for r in employees:
+                judged = r["goods"] + r["bads"]
+                r["good_rate"] = (r["goods"] / judged) if judged else None
+                r["streak"] = self._employee_streak(conn, r["agent"], r["employee"])
+                fresh = team_fresh.get(r["agent"], True)
+                r["team_fresh"] = fresh
+                r["reputation"] = reputation_coef(r["entries"], r["goods"], r["bads"], fresh)
+        return {"employees": employees, "page": p, "pages": max(1, -(-total // size)),
+                "size": size, "total": total, "dismissed": dismissed}
+
+    def project_accounts(self, agent: str | None = None, page: int | None = 1,
+                         size: int | None = None) -> dict:
+        """项目分页:按项目(updated_at)降序 —— 最近有活的排前。
+
+        agent=None → 所有项目组。返回 `{projects, page, pages, total, size}`。
+        """
+        p, size, off = self._page_args(page, size)
+        rows = self.store.q(
+            "SELECT p.*, COUNT(DISTINCT t.id) AS task_count,"
+            " COALESCE(SUM(l.amount),0) AS net, COUNT(DISTINCT l.id) AS entries,"
+            " COUNT(DISTINCT CASE WHEN t.employee <> '' THEN t.employee END) AS employees"
+            " FROM projects p"
+            " LEFT JOIN tasks t ON t.project_id = p.id"
+            " LEFT JOIN ledger l ON l.task_id = t.id"
+            " WHERE (? IS NULL OR p.agent = ?)"
+            " GROUP BY p.id ORDER BY p.updated_at DESC, p.id DESC LIMIT ? OFFSET ?",
+            (agent, agent, size, off))
+        total = self.store.q1(
+            "SELECT COUNT(*) AS c FROM projects WHERE (? IS NULL OR agent = ?)",
+            (agent, agent))["c"]
+        return {"projects": [dict(r) for r in rows], "page": p,
+                "pages": max(1, -(-total // size)), "size": size, "total": total}
 
     # ---------- 内部 ----------
 
@@ -1227,6 +1555,10 @@ class AImoney:
         if emp is not None:
             snapshot["sub"] = sub
             snapshot["team_streak"] = w["streak"]
+            er = self._employment_row(conn, agent, emp)
+            snapshot["employee_status"] = er["status"]
+            snapshot["fired_at"] = er["fired_at"]
+            snapshot["fired_reason"] = er["reason"]
             snapshot["team_n_delivered_unsettled"] = conn.execute(
                 "SELECT COUNT(*) AS c FROM tasks t WHERE t.assignee=? AND"
                 " t.submitted_at IS NOT NULL"

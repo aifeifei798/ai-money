@@ -335,6 +335,26 @@ def cmd_adjust(a):
     print(f"🧾 已调账 {a.agent} {fmt(r['amount'])},现余额 {fmt(r['balance'])}")
 
 
+def cmd_fire(a):
+    require_key(a)
+    m = AImoney(a.db)
+    r = m.fire_employee(a.agent, a.employee, reason=a.reason or "", actor=a.actor or "employer")
+    print(f"🚪 已解雇 {a.agent} 的工号「{r['employee'] or '未编号'}」({r['fired_at']})"
+          + (f" · 原因:{r['reason']}" if r["reason"] else "")
+          + "\n账目与余额原样保留,这个工号不能再 start_work;要放人:aimoney reinstate "
+            f"{a.agent} --employee {a.employee}")
+
+
+def cmd_reinstate(a):
+    require_key(a)
+    m = AImoney(a.db)
+    r = m.reinstate_employee(a.agent, a.employee, note=a.reason or "",
+                             actor=a.actor or "employer")
+    print(f"✅ 已复职 {a.agent} 的工号「{r['employee'] or '未编号'}」({r['reinstate_at']})"
+          + (f" · 备注:{r['note']}" if r["note"] else "")
+          + " · 钱一分没动,它可以重新登记新活")
+
+
 def cmd_audit(a):
     m = AImoney(a.db)
     rep = m.audit()
@@ -530,6 +550,27 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--memo", default="")
     c.add_argument("--actor", default="employer")
     c.set_defaults(fn=cmd_adjust)
+
+    # 人事:解雇与复职都不碰钱,所以单独成命令 —— 雇主得能在流水之外单独按人下手。
+    # --employee 必须显式传(不能靠 env 兜底):env 里是 AI 自己的工号,漏传就会动错人。
+    c = sub.add_parser("fire", parents=[common], aliases=["dismiss"],
+                       help="手动解雇一个工号(雇主):账目与余额原样保留,只是不能再开工登记")
+    c.add_argument("agent", help="项目组身份")
+    c.add_argument("--employee", required=True,
+                   help="要解雇的工号;不能用空值(「未编号」桶不能手动解雇)")
+    c.add_argument("--reason", default="", help="解雇原因(进人事流水与工资条)")
+    c.add_argument("--actor", default="employer")
+    c.set_defaults(fn=cmd_fire)
+
+    c = sub.add_parser("reinstate", parents=[common],
+                       help="复职:解雇状态撤回,该工号可以重新登记新活(钱不动)")
+    c.add_argument("agent", help="项目组身份")
+    c.add_argument("--employee", required=True,
+                   help="要复职的工号;自动解雇打到「未编号」桶时用 --employee \"\"")
+    c.add_argument("--reason", default="", help="复职说明(进人事流水)")
+    c.add_argument("--actor", default="employer")
+    c.set_defaults(fn=cmd_reinstate)
+
     c = sub.add_parser("audit", parents=[common], help="对账审计")
     c.set_defaults(fn=cmd_audit)
 
@@ -559,8 +600,13 @@ def main(argv=None) -> int:
     args.key = getattr(args, "key", None) or os.environ.get("AIMONEY_ADMIN_KEY")
     # --employee 也是 SUPPRESS。先记下「这次有没有显式传」(task-move 只认显式传的:
     # env 里的工号不该悄悄把已记账活的分账挪给别人),再补环境变量兜底。
+    # 注意空串是有意义的显式值(「未编号」桶),不能用 `or` —— 那样 `--employee ""`
+    # 会被 env 里的工号顶掉,fire/reinstate 就动错人。
     args.employee_explicit = getattr(args, "employee", None)
-    args.employee = args.employee_explicit or os.environ.get("AIMONEY_EMPLOYEE")
+    if args.employee_explicit is not None:
+        args.employee = args.employee_explicit
+    else:
+        args.employee = os.environ.get("AIMONEY_EMPLOYEE")
     try:
         args.fn(args)
     except CoreError as e:

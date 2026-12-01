@@ -115,6 +115,35 @@ CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- 工号在职状态:钱仍只挂 wallets(agent),这张表只管「这个工号还能不能接活」。
+-- 解雇不动任何账目 —— tasks/ledger/settlements 全留着,可查可审计,随时能重新雇佣。
+-- 一行 = 一对 (项目组, 工号);没有行就是「在职」(默认态,不占存储)。
+CREATE TABLE IF NOT EXISTS employment (
+    agent      TEXT NOT NULL,
+    employee   TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'active',   -- active | dismissed
+    fired_at   TEXT,
+    fired_by   TEXT,
+    reason     TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (agent, employee)
+);
+
+-- 解雇/复职事件流水(只追加):谁在什么时候因为什么解雇了谁、当时亏了多少。
+-- 与账本封条无关 —— 它不是钱,是人事记录。
+CREATE TABLE IF NOT EXISTS dismissals (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts         TEXT NOT NULL,
+    agent      TEXT NOT NULL,
+    employee   TEXT NOT NULL DEFAULT '',
+    actor      TEXT NOT NULL DEFAULT 'employer',
+    mode       TEXT NOT NULL DEFAULT 'manual',   -- auto(触达阈值) | manual(雇主手动)
+    reason     TEXT NOT NULL DEFAULT '',
+    loss       INTEGER NOT NULL DEFAULT 0,       -- 触发时的累计罚款(分)
+    undone     INTEGER NOT NULL DEFAULT 0,       -- 已复职(这张单不再代表当前状态)
+    undone_ts  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_dismissals_agent ON dismissals(agent, employee);
 """
 
 

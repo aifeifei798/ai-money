@@ -60,6 +60,23 @@ def state_line(s: dict) -> str:
     )
 
 
+def fired_block(s: dict, employee: str | None = None) -> str | None:
+    """该工号已被解雇时的醒目一行(人事状态,不是钱)。
+
+    没有员工层(sub 为 None)就返回 None —— 解雇是「工位」级别的事实,
+    项目组视角不需要它(全队不会因为一个人被开除而停摆)。
+    """
+    if s.get("sub") is None:
+        return None
+    if s.get("employee_status") != "dismissed":
+        return None
+    emp = employee if employee is not None else (s.get("employee") or "")
+    reason = s.get("fired_reason") or "未写原因"
+    return (f"🚪 你已被解雇({emp or '未编号'} · {s.get('fired_at') or '?'} · {reason}),"
+            "不能再 start_work 开工;账目与余额原样保留,"
+            "复职要雇主做 aimoney reinstate")
+
+
 def employee_line(s: dict, employee: str | None = None,
                   sub: dict | None = None) -> str | None:
     """[👤 工号] 该员工在项目组里的分账:净额 / 好评率 / 信誉 / 本次价带。
@@ -76,8 +93,9 @@ def employee_line(s: dict, employee: str | None = None,
     if coef is None:
         coef = reputation_coef(sub["entries"], sub["goods"], sub["bads"],
                                bool(sub.get("team_fresh")))
+    dismissed = s.get("employee_status") == "dismissed"
     parts = [
-        f"[👤 工号] {emp or '未编号'}",
+        f"[👤 工号] {emp or '未编号'}{' 🚪已解雇' if dismissed else ''}",
         f"分账: {fmt(sub['net'])}(实收 {fmt(sub['earned'])} · 罚款 {fmt(sub['fines'])})",
         f"{sub['tasks']} 个账户",
     ]
@@ -128,6 +146,9 @@ def _tip_lines(s: dict) -> str:
 def render_status(s: dict) -> str:
     """wallet_status / CLI status 用:状态行 + 员工分账行 + 提示(不带结算头)。"""
     lines = [state_line(s)]
+    fired = fired_block(s)
+    if fired:
+        lines.append(fired)
     emp = employee_line(s)
     if emp:
         lines.append(emp)
@@ -203,14 +224,17 @@ def render_settlement(s: dict, task: dict, amount: int,
                       tags: list[str] | None = None,
                       project_name: str | None = None,
                       employee: str | None = None,
-                      sub: dict | None = None) -> str:
+                      sub: dict | None = None,
+                      fired: str | None = None) -> str:
     """结算单全文(生成后存库,AI 领取时原样展示)。
 
     记账式:amount > 0 是挣到的工资,amount < 0 是扣掉的罚款;
     net/entries 是记账后该任务账户的净额与笔数(流水账,可反复记)。
     tags 是雇主选的结构化评语标签;project_name 是该任务所属项目(会话分组)的
     显示名 —— 未归组时为空,不输出。employee/sub 是员工分账层(该工号名下的账与
-    信誉),缺省读快照里的同名键,没有就不输出。新参数都带默认值,旧库历史原样渲染。
+    信誉),缺省读快照里的同名键,没有就不输出。fired 是本次记账触发的解雇说明
+    (core._maybe_auto_fire 给的整行),非空就紧跟核算行输出 —— 新参数都带默认值,
+    旧库历史原样渲染。
     """
     title = task.get("title", f"#{task.get('id')}")
     cat = task.get("category") or "其他"
@@ -228,6 +252,8 @@ def render_settlement(s: dict, task: dict, amount: int,
     if note:
         settle_line += f" · 雇主评语: {note}"
     lines.append(settle_line)
+    if fired:
+        lines.append(f"[🚪 解雇] {fired}")
     if tags:
         lines.append("[🏷 标签] " + " · ".join(tags))
     if amount > 0 and task.get("bounty"):

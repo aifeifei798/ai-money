@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -15,7 +16,8 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from aimoney import security, webui
-from aimoney.core import AImoney
+from aimoney.core import (AImoney, CoreError, FIRE_SINGLE_LOSS_DEFAULT,
+                          FIRE_TOTAL_FINES_DEFAULT)
 
 
 class WebuiTest(unittest.TestCase):
@@ -30,7 +32,10 @@ class WebuiTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.db = Path(cls.tmp.name) / "w.db"
         cls.kf = Path(cls.tmp.name) / "admin.key"
-        cls.env_patch = patch.dict(os.environ, {"AIMONEY_ADMIN_KEY": ""})
+        cls.env_patch = patch.dict(os.environ, {"AIMONEY_ADMIN_KEY": "",
+                                                # 显式留空 → 用内置默认线,别让外部环境把断言吹飘
+                                                "AIMONEY_FIRE_TOTAL_FINES": "",
+                                                "AIMONEY_FIRE_SINGLE_LOSS": ""})
         cls.env_patch.start()
         with patch.object(security, "key_file", lambda: cls.kf):
             cls.key = security.ensure_admin_key()
@@ -48,6 +53,16 @@ class WebuiTest(unittest.TestCase):
         cls.httpd.server_close()
         cls.env_patch.stop()
         cls.tmp.cleanup()
+
+    def _clock(self, start=1_700_000_000):
+        """逐次推一秒的时间源。分页断言的是「谁最后动过」;同刻打平会被字典序抢走。"""
+        t = start
+
+        def tick() -> str:
+            nonlocal t
+            t += 1
+            return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t))
+        return tick
 
     def get(self, path, key="__default__"):
         """数据接口要雇主密钥;key=None 不带密钥头,显式字符串用指定值。"""
@@ -442,6 +457,189 @@ class WebuiTest(unittest.TestCase):
         status, raw = self.get("/api/project/9999")
         self.assertEqual(status, 404)
         self.assertIn("9999", json.loads(raw)["error"])
+
+    # ---------- 左栏聚合 / 标签页分页 / 人事 ----------
+
+    def test_state_carries_teams_and_fire_policy(self):
+        """左栏的新单位 = teams(行数 = 项目组数,不随工号数膨胀);自动解雇线随 state 给出。"""
+        state = json.loads(self.get("/api/state")[1])
+        teams = {t["agent"]: t for t in state["teams"]}
+        self.assertIn("coder-9", teams)
+        for k in ("balance", "employees", "dismissed", "projects",
+                  "last_activity", "has_wallet"):
+            self.assertIn(k, teams["coder-9"])
+        self.assertTrue(teams["coder-9"]["has_wallet"])
+        self.assertEqual(state["fire_policy"],
+                         {"total_fines_fen": FIRE_TOTAL_FINES_DEFAULT,
+                          "single_loss_fen": FIRE_SINGLE_LOSS_DEFAULT})
+
+    def test_state_slices_by_agent_and_page(self):
+        """state 里的 employees/projects 只是当前页的切片;两个页码各走各的。"""
+        m = webui.Handler.m
+        for i in range(14):
+            m.start_work("page-bot", f"活 {i}", 9000, employee=f"p-{i:02d}")
+
+        state = json.loads(self.get("/api/state?agent=page-bot&size=5")[1])
+        self.assertEqual(state["employee_total"], 14)
+        self.assertEqual(state["employee_pages"], 3)
+        self.assertEqual(state["employee_page"], 1)
+        self.assertEqual(len(state["employees"]), 5)
+        self.assertTrue(all(e["agent"] == "page-bot" for e in state["employees"]))
+        # 别组的工号不该混进来
+        self.assertTrue(all(e["agent"] != "team-9" for e in state["employees"]))
+
+        # 翻到第 3 页只剩 4 个,项目页不受影响
+        state = json.loads(self.get("/api/state?agent=page-bot&size=5&emp_page=3")[1])
+        self.assertEqual(state["employee_page"], 3)
+        self.assertEqual(len(state["employees"]), 4)
+        self.assertEqual(state["project_page"], 1)
+
+    def test_employees_endpoint_paginates(self):
+        m = webui.Handler.m
+        for i in range(14):
+            m.start_work("slice-bot", f"活 {i}", 9000, employee=f"s-{i:02d}")
+
+        status, raw = self.get("/api/employees?agent=slice-bot&page=2&size=6")
+        self.assertEqual(status, 200)
+        d = json.loads(raw)
+        self.assertEqual(d["total"], 14)
+        self.assertEqual(d["pages"], 3)
+        self.assertEqual(d["page"], 2)
+        self.assertEqual(len(d["employees"]), 6)
+        # 切片按「该工号最后一次活动」降序 —— 同刻打平由 employee 字典序兜底
+        stamps = [e["last_activity"] for e in d["employees"]]
+        self.assertEqual(stamps, sorted(stamps, reverse=True))
+        self.assertEqual(d["dismissed"], 0)
+
+    def test_projects_endpoint_newest_first(self):
+        m = webui.Handler.m
+        for i in range(14):
+            t = m.start_work("proj-bot", f"活 {i}", 9000, employee=f"q-{i:02d}",
+                             session=f"ses-{i}", project=f"项目 {i}")
+            m.settle_task(t["id"], 500)
+        status, raw = self.get("/api/projects?agent=proj-bot&page=1&size=6")
+        self.assertEqual(status, 200)
+        d = json.loads(raw)
+        self.assertEqual(d["total"], 14)
+        self.assertEqual(d["pages"], 3)
+        ids = [p["id"] for p in d["projects"]]
+        self.assertEqual(ids, sorted(ids, reverse=True))   # updated_at 倒序(同刻靠 id)
+        self.assertTrue(all(p["task_count"] == 1 for p in d["projects"]))
+        self.assertTrue(all(p["employees"] == 1 for p in d["projects"]))
+        self.assertEqual(d["projects"][0]["name"], "项目 13")
+
+    def test_paging_params_are_validated(self):
+        """非数字的页码给 400(可读提示),不该冒成 500。"""
+        for path in ("/api/employees?page=abc", "/api/projects?size=xyz",
+                    "/api/state?emp_page=two"):
+            status, raw = self.get(path)
+            self.assertEqual(status, 400, path)
+            self.assertIn("整数", json.loads(raw)["error"])
+
+    def test_employee_endpoint_covers_numbers_off_the_current_page(self):
+        """书签/流水里的跳转多半落在别的页上:按 agent+工号单独查一次。"""
+        m = webui.Handler.m
+        ids = []
+        for i in range(14):
+            ids.append(m.start_work("look-bot", f"活 {i}", 9000, employee=f"l-{i:02d}")["id"])
+        # 每笔各记一次,时刻逐秒递增 → 排序口径变成「谁最后被记过」
+        with patch("aimoney.core.now", self._clock()):
+            for i, tid in enumerate(ids):
+                m.settle_task(tid, 100 + i, "", "boss")
+        state = json.loads(self.get("/api/state?agent=look-bot&size=5")[1])
+        self.assertEqual([e["employee"] for e in state["employees"]],
+                         ["l-13", "l-12", "l-11", "l-10", "l-09"])
+        self.assertNotIn("l-00", {e["employee"] for e in state["employees"]})
+
+        status, raw = self.get("/api/employee?agent=look-bot&employee=l-00")
+        self.assertEqual(status, 200)
+        d = json.loads(raw)
+        self.assertEqual(d["employee"], "l-00")
+        self.assertEqual(d["net"], 100)
+        self.assertEqual(d["status"], "active")
+        self.assertEqual(d["dismissals"], [])
+
+        status, raw = self.get("/api/employee?agent=look-bot")   # 不带工号 = 未编号桶
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["employee"], "")
+        status, raw = self.get("/api/employee?employee=l-00")
+        self.assertEqual(status, 400)
+
+    def test_fire_and_reinstate_endpoints(self):
+        """手动解雇与复职:要密钥、不动钱,状态与人事流水都能从 state 看到。"""
+        m = webui.Handler.m
+        t = m.start_work("hr-bot", "要被解雇的活", 10000, session="s-hr", employee="hr-01")
+        self.post("/api/settle", {"task_id": t["id"], "amount_fen": 600})
+        before = m.wallet("hr-bot")["balance"]
+
+        status, data = self.post("/api/fire",
+                                 {"agent": "hr-bot", "employee": "hr-01"}, key=None)
+        self.assertEqual(status, 401)
+
+        # 空工号(「未编号」桶)不能手动解雇
+        status, data = self.post("/api/fire", {"agent": "hr-bot", "employee": ""})
+        self.assertEqual(status, 400)
+        self.assertIn("未编号", data["error"])
+
+        status, data = self.post("/api/fire",
+                                 {"agent": "hr-bot", "employee": "ghost-number"})
+        self.assertEqual(status, 400)
+
+        status, data = self.post("/api/fire", {"agent": "hr-bot", "employee": "hr-01",
+                                               "reason": "连续两次没交验证"})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["status"], "dismissed")
+        self.assertEqual(data["mode"], "manual")
+        self.assertEqual(data["actor"], "web-boss")
+        self.assertTrue(data["fired_at"])
+        # 钱一分没动
+        self.assertEqual(m.wallet("hr-bot")["balance"], before)
+        self.assertEqual(m.task_detail(t["id"])["net"], 600)
+
+        state = json.loads(self.get("/api/state?agent=hr-bot")[1])
+        row = next(e for e in state["employees"] if e["employee"] == "hr-01")
+        self.assertEqual(row["status"], "dismissed")
+        self.assertEqual(state["employee_dismissed"], 1)
+        self.assertEqual({x["agent"]: x["dismissed"] for x in state["teams"]}["hr-bot"], 1)
+        # 解雇之后不能再开工:走 MCP/CLI 会拒;web 没有开工接口,这里断言核心层
+        with self.assertRaises(CoreError):
+            m.start_work("hr-bot", "复职前接活", 9000, employee="hr-01")
+
+        status, data = self.post("/api/reinstate",
+                                 {"agent": "hr-bot", "employee": "hr-01",
+                                  "reason": "雇主复核后放人"})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["status"], "active")
+        state = json.loads(self.get("/api/state?agent=hr-bot")[1])
+        self.assertEqual(state["employee_dismissed"], 0)
+        self.assertEqual(m.employment_status("hr-bot", "hr-01")["status"], "active")
+        self.assertTrue(m.audit()["ok"])
+
+    def test_dismissals_endpoint_lists_both_kind(self):
+        """人事流水按 agent/工号过滤,最新在前;复职会把解雇那条标成「已撤销」。"""
+        m = webui.Handler.m
+        m.start_work("log-bot", "记一笔人事", 10000, employee="log-01")
+        self.post("/api/fire", {"agent": "log-bot", "employee": "log-01", "reason": "甲"})
+        self.post("/api/reinstate", {"agent": "log-bot", "employee": "log-01", "reason": "乙"})
+
+        mine = json.loads(self.get("/api/dismissals?agent=log-bot")[1])["dismissals"]
+        self.assertEqual(len(mine), 2)
+        self.assertEqual(mine[0]["mode"], "reinstate")   # 最新在前
+        self.assertEqual(mine[0]["reason"], "乙")
+        self.assertEqual(mine[1]["mode"], "manual")
+        self.assertEqual(mine[1]["undone"], 1)
+
+        status, raw = self.get("/api/dismissals?agent=log-bot&employee=log-01&limit=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(raw)["dismissals"]), 1)
+
+        # 不带过滤的总表里能找到这条(别的组的事件不会挤掉它)
+        total = json.loads(self.get("/api/dismissals?limit=50")[1])["dismissals"]
+        self.assertTrue(any(d["agent"] == "log-bot" for d in total))
+
+        # 没有密钥也照样挡在外面
+        status, _ = self.get("/api/dismissals", key=None)
+        self.assertEqual(status, 401)
 
 
 if __name__ == "__main__":

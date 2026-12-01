@@ -12,9 +12,10 @@ from __future__ import annotations
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from . import __version__, security
-from .core import AImoney, CoreError, SETTLE_TAGS
+from .core import AImoney, CoreError, SETTLE_TAGS, fire_thresholds
 from .security import AuthError
 
 WWW = Path(__file__).resolve().parent / "www"
@@ -30,8 +31,31 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; "
        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
 
-def state_payload(m: AImoney) -> dict:
-    """只读状态:任务 / 钱包 / 收益榜 / 流水 / 对账结果。"""
+def _page_int(params: dict, name: str, default: int) -> int:
+    """分页参数:非数字转成可读的 400,别让 ValueError 冒成 500。"""
+    raw = params.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        return int(str(raw).strip())
+    except ValueError:
+        raise CoreError(f"{name} 得是个整数,收到 {raw!r}") from None
+
+
+def state_payload(m: AImoney, params: dict | None = None) -> dict:
+    """只读状态:项目组行 / 任务 / 收益榜 / 流水 / 对账结果 + 标签页的分页。
+
+    工号与项目不再全量返回 —— 一个项目组有几千个工号时,首屏会把它们全带回去。
+    左栏只吃 `teams`(有界,行数 = 项目组数),工号与项目按 query 分页:
+    `?agent=<>&emp_page=<>&proj_page=<>&size=<>`。不传 agent 就是跨组的第一页。
+    """
+    params = params or {}
+    agent = params.get("agent") or None
+    size = _page_int(params, "size", AImoney.PAGE_DEFAULT)
+    emp = m.employee_accounts(agent=agent,
+                              page=_page_int(params, "emp_page", 1), size=size)
+    proj = m.project_accounts(agent=agent,
+                              page=_page_int(params, "proj_page", 1), size=size)
     wallets = []
     for row in m.store.q("SELECT agent FROM wallets ORDER BY total_earned DESC"):
         w = m.wallet(row["agent"])
@@ -46,20 +70,45 @@ def state_payload(m: AImoney) -> dict:
         "SELECT id, ts, agent, task_id, amount, verdict FROM settlements"
         " ORDER BY id DESC LIMIT 10")
     audit = m.audit()
+    th_total, th_single = fire_thresholds()
     return {
         "tasks": m.task_accounts(page=None)["tasks"],  # 带净额/笔数/交活留痕/项目名,前端分页
-        "projects": m.project_groups(),               # 按最近活动排序的项目列表(含任务数/净收入)
-        "employees": m.employee_groups(),             # (项目组, 工号) 分账:净额/好评率/信誉/连击
+        "teams": m.team_summary(),                     # 左栏:项目组行(有界,不随工号数膨胀)
         "wallets": wallets,
         "board": m.task_board(None, 5),
         "ledger": [dict(r) for r in rows],
         "settlements": [dict(r) for r in recent],
         "audit_ok": audit["ok"],
         "audit_problems": audit["problems"],
+        "employees": emp["employees"],                 # 当前标签页的工号分账(带在职状态)
+        "employee_total": emp["total"],
+        "employee_pages": emp["pages"],
+        "employee_page": emp["page"],
+        "employee_dismissed": emp["dismissed"],
+        "projects": proj["projects"],                  # 当前标签页的项目(按 updated_at 倒序)
+        "project_total": proj["total"],
+        "project_pages": proj["pages"],
+        "project_page": proj["page"],
+        # 自动解雇阈值(只读展示):0 = 这条口径关掉
+        "fire_policy": {"total_fines_fen": th_total, "single_loss_fen": th_single},
         # 雇主写给 AI 的验收标准 + 可选扣分标签词表(前端据此渲染 chips)
         "house_rules": m.house_rules(),
         "settle_tags": list(SETTLE_TAGS),
     }
+
+
+def employee_payload(m: AImoney, params: dict) -> dict:
+    """员工分账分页:`GET /api/employees?agent=&page=&size=`。"""
+    return m.employee_accounts(agent=params.get("agent") or None,
+                               page=_page_int(params, "page", 1),
+                               size=_page_int(params, "size", AImoney.PAGE_DEFAULT))
+
+
+def project_payload(m: AImoney, params: dict) -> dict:
+    """项目分页:`GET /api/projects?agent=&page=&size=`,按项目时刻(updated_at)倒序。"""
+    return m.project_accounts(agent=params.get("agent") or None,
+                              page=_page_int(params, "page", 1),
+                              size=_page_int(params, "size", AImoney.PAGE_DEFAULT))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -108,16 +157,69 @@ class Handler(BaseHTTPRequestHandler):
             self._json(401, {"error": "需要雇主密钥才能打开记账台"})
             return False
 
+    def _params(self) -> dict:
+        """查询串 → 单值 dict(同名 key 取第一个)。路由本身不带参数,分页都走 query。"""
+        raw = self.path.split("?", 1)[1] if "?" in self.path else ""
+        return {k: v[0] for k, v in parse_qs(raw).items()}
+
     def do_GET(self):
         route = self.path.split("?")[0]
+        params = self._params()
         if route == "/health":   # 存活探测:不碰库、不验密钥
             self._json(200, {"ok": True, "name": "aimoney", "version": __version__})
         elif route == "/api/state":
             if not self._require_key():
                 return
             try:
-                self._json(200, state_payload(self.m))
+                self._json(200, state_payload(self.m, params))
+            except CoreError as e:   # 分页参数不合法之类:给 400,前端 toast 可读
+                self._json(400, {"error": str(e)})
             except Exception as e:  # 数据层异常也要给前端可读信息
+                self._json(500, {"error": str(e)})
+        elif route == "/api/employees":
+            if not self._require_key():
+                return
+            try:
+                self._json(200, employee_payload(self.m, params))
+            except CoreError as e:
+                self._json(400, {"error": str(e)})
+            except Exception as e:
+                self._json(500, {"error": str(e)})
+        elif route == "/api/projects":
+            if not self._require_key():
+                return
+            try:
+                self._json(200, project_payload(self.m, params))
+            except CoreError as e:
+                self._json(400, {"error": str(e)})
+            except Exception as e:
+                self._json(500, {"error": str(e)})
+        elif route == "/api/employee":
+            if not self._require_key():
+                return
+            agent = params.get("agent") or ""
+            if not agent:
+                self._json(400, {"error": "查工号分账得带上项目组(agent)"})
+                return
+            try:
+                emp = params.get("employee") or ""
+                out = self.m.employee_view(agent, employee=emp)
+                out["dismissals"] = self.m.dismissals(agent, emp, limit=8)
+                self._json(200, out)
+            except CoreError as e:
+                self._json(404, {"error": str(e)})
+            except Exception as e:
+                self._json(500, {"error": str(e)})
+        elif route == "/api/dismissals":
+            if not self._require_key():
+                return
+            try:
+                self._json(200, {"dismissals": self.m.dismissals(
+                    params.get("agent") or None, params.get("employee") or None,
+                    limit=int(params.get("limit") or 20))})
+            except ValueError:
+                self._json(400, {"error": "limit 得是个整数"})
+            except Exception as e:
                 self._json(500, {"error": str(e)})
         elif route.startswith("/api/task/"):
             if not self._require_key():
@@ -153,7 +255,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         route = self.path.split("?")[0]
         allowed = ("/api/settle", "/api/entry/edit", "/api/entry/delete",
-                   "/api/task/delete", "/api/project/delete", "/api/rules")
+                   "/api/task/delete", "/api/project/delete", "/api/rules",
+                   "/api/fire", "/api/reinstate")
         if route not in allowed:
             self._json(404, {"error": "not found"})
             return
@@ -186,9 +289,21 @@ class Handler(BaseHTTPRequestHandler):
             elif route == "/api/rules":
                 text = self.m.set_house_rules(str(body.get("text") or ""))
                 result = {"house_rules": text, "cleared": not text}
+            elif route == "/api/fire":
+                # 雇主手动解雇:不动钱,只改在职状态 + 记一条解雇事件
+                result = self.m.fire_employee(
+                    str(body.get("agent") or ""), str(body.get("employee") or ""),
+                    reason=str(body.get("reason") or ""), actor="web-boss")
+            elif route == "/api/reinstate":
+                # reason/note 两个都认:前端统一发 reason,CLI 那边叫 --reason→note
+                result = self.m.reinstate_employee(
+                    str(body.get("agent") or ""), str(body.get("employee") or ""),
+                    note=str(body.get("note") or body.get("reason") or ""),
+                    actor="web-boss")
             self._json(200, result)
         except (KeyError, ValueError, TypeError):
-            self._json(400, {"error": "请求字段缺失或格式不对:检查 task_id/amount_fen/ledger_id。"})
+            self._json(400, {"error": "请求字段缺失或格式不对:记账要 task_id/amount_fen,"
+                                      "解雇与复职要 agent/employee。"})
         except CoreError as e:
             self._json(400, {"error": str(e)})
         except Exception as e:
