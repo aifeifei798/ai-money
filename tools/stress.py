@@ -307,7 +307,8 @@ def summarize(results: list[dict], wall: float, agents: int) -> dict:
             g["samples"].extend(b["samples"])
         for k, v in r["errors"].items():
             errors[k] = errors.get(k, 0) + v
-    total = sum(r["ops"] for r in results)
+    total = sum(r["ops"] for r in results)          # 轮数(agent 的 loop 次数)
+    calls = sum(b["n"] for b in hist.values())      # 真正发出去的工具调用次数
     table = []
     for name, b in sorted(hist.items(), key=lambda x: -pct(x[1]["samples"], 0.99)):
         table.append({
@@ -322,6 +323,8 @@ def summarize(results: list[dict], wall: float, agents: int) -> dict:
     return {
         "agents": agents, "wall_s": round(wall, 2), "total_ops": total,
         "ops_per_s": round(total / wall, 1) if wall else 0,
+        # `ops_per_s` 数的是轮数;真实吞吐看 calls/calls_per_s(一次轮里发多少次调用)。
+        "total_calls": calls, "calls_per_s": round(calls / wall, 1) if wall else 0,
         "writes_per_s": round(sum(b["n"] for n, b in hist.items()
                                   if n.startswith("settle")) / wall, 1) if wall else 0,
         "connect_ms": {"min": round(min(init), 1),
@@ -417,51 +420,61 @@ def run_load(db: Path, mode: str, agents: int, ops: int, port: int,
     return results, wall
 
 
-def run_stdio(db: Path, agents: int, rounds: int) -> tuple[list[dict], float]:
-    """起 N 个 stdio MCP 进程 —— 量「N 个 agent 上线」的成本(每次都要建库检查+封条基线)。"""
-    def one(i: int) -> dict:
-        t0 = time.perf_counter()
-        proc = subprocess.Popen(
-            [sys.executable, "-c",
-             f"import sys; sys.path.insert(0, {str(REPO)!r});"
-             f" from aimoney.mcp_server import main; main()"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, cwd=str(REPO), text=True,
-            env={**os.environ, "AIMONEY_DB": str(db), "AIMONEY_AGENT": f"a{i}"})
-        msgs = [
-            {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-             "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                        "clientInfo": {"name": "bench", "version": "0"}}},
-            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-            {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-             "params": {"name": "start_work",
-                        "arguments": {"title": f"上线活 {i}", "bounty": "100"}}},
-        ]
-        for msg in msgs[:rounds]:
-            proc.stdin.write(json.dumps(msg) + "\n")
-        proc.stdin.flush()
-        proc.stdin.close()
-        outs, err = [], ""
-        try:
-            outs = [json.loads(line) for line in proc.stdout if line.strip()]
-            err = proc.stderr.read()
-            proc.wait(timeout=30)
-        except Exception as e:
-            errors = {err_key(e): 1}
-            return {"hist": {}, "errors": errors, "ops": 1,
-                    "init_ms": round((time.perf_counter() - t0) * 1000, 1)}
-        ms = (time.perf_counter() - t0) * 1000
-        ok = all(o.get("result") is not None for o in outs)
-        return {"hist": {"stdio_round_trip": {"n": 1, "sum": ms, "max": ms,
-                                             "samples": [ms]}},
-                "errors": {} if ok else {"stdio_bad": 1},
-                "ops": 1, "init_ms": round(ms, 1),
-                "_bad": [] if ok else outs[:2], "_err": err[:200]}
+def _stdio_one(arg: tuple) -> dict:
+    """起一个 stdio MCP 子进程,走完 initialize → tools/list → start_work。
 
+    必须是**模块级函数**:`spawn` 上下文要把任务对象 pickle 给子进程,
+    写成 `run_stdio` 里的闭包会在 `pool.map` 时炸(`Can't pickle local object`)。
+    """
+    db, i, rounds = arg
+    t0 = time.perf_counter()
+    proc = subprocess.Popen(
+        [sys.executable, "-c",
+         f"import sys; sys.path.insert(0, {str(REPO)!r});"
+         f" from aimoney.mcp_server import main; main()"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, cwd=str(REPO), text=True,
+        env={**os.environ, "AIMONEY_DB": str(db), "AIMONEY_AGENT": f"a{i}"})
+    msgs = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+         "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                    "clientInfo": {"name": "bench", "version": "0"}}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+         "params": {"name": "start_work",
+                    "arguments": {"title": f"上线活 {i}", "bounty": "100"}}},
+    ]
+    for msg in msgs[:rounds]:
+        proc.stdin.write(json.dumps(msg) + "\n")
+    proc.stdin.flush()
+    proc.stdin.close()
+    outs: list[dict] = []
+    err = ""
+    try:
+        outs = [json.loads(line) for line in proc.stdout if line.strip()]
+        err = proc.stderr.read()
+        proc.wait(timeout=30)
+    except Exception as e:
+        return {"hist": {}, "errors": {err_key(e): 1}, "ops": 1,
+                "init_ms": round((time.perf_counter() - t0) * 1000, 1)}
+    ms = (time.perf_counter() - t0) * 1000
+    ok = all(o.get("result") is not None for o in outs)
+    return {"hist": {"stdio_round_trip": {"n": 1, "sum": ms, "max": ms,
+                                         "samples": [ms]}},
+            "errors": {} if ok else {"stdio_bad": 1},
+            "ops": 1, "init_ms": round(ms, 1),
+            "_bad": [] if ok else outs[:2], "_err": err[:200]}
+
+
+def run_stdio(db: Path, agents: int, rounds: int) -> tuple[list[dict], float]:
+    """起 N 个 stdio MCP 进程 —— 量「N 个 agent 上线」的成本(建库检查 + 封条基线)。
+
+    并发上限 32:再高就变成测机器而不是测代码(60 个进程一起 fork)。
+    """
     ctx = mp.get_context("spawn")
     t0 = time.perf_counter()
     with ctx.Pool(min(agents, 32)) as pool:
-        results = pool.map(one, list(range(agents)))
+        results = pool.map(_stdio_one, [(str(db), i, rounds) for i in range(agents)])
     return results, time.perf_counter() - t0
 
 
@@ -489,8 +502,9 @@ def print_report(report: dict, args) -> None:
     s = report["summary"]
     print(f"\n== {args.mode}: {args.agents} agents × {args.ops} ops "
           f"(ledger {report['seed']['ledger_rows'] if report['seed'] else '?'} 行) ==")
-    print(f"墙钟 {s['wall_s']}s · 总操作 {s['total_ops']} · {s['ops_per_s']} ops/s "
-          f"· 写 {s['writes_per_s']} 笔/s")
+    print(f"墙钟 {s['wall_s']}s · 轮数 {s['total_ops']} · {s['ops_per_s']} 轮/s · "
+          f"调用 {s['total_calls']} · {s['calls_per_s']} calls/s · "
+          f"写 {s['writes_per_s']} 笔/s")
     c = s["connect_ms"]
     print(f"每个进程建 Store/Server: min {c['min']}ms / median {c['median']}ms / max {c['max']}ms")
     print(f"{'op':<20}{'n':>7}{'mean':>9}{'p50':>9}{'p95':>9}{'p99':>9}{'max':>10}")

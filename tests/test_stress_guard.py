@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -103,6 +105,51 @@ class StressGuardTest(unittest.TestCase):
         con.commit()
         self.assertEqual(self.stress.holders(db), [])
         con.close()
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class StressModesSmokeTest(unittest.TestCase):
+    """两个模式的端到端冒烟 —— 都踩过坑:http 模式漏 `Authorization` 头起不来服务,
+    stdio 模式把闭包传给 spawn 的 Pool 直接 `Can't pickle local object`。
+    这两类错只有真跑一遍才会炸,所以值得进门禁(各 ~2s)。
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="stress-mode-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_mode(self, mode: str, extra: list[str]) -> subprocess.CompletedProcess:
+        env = {**os.environ, "AIMONEY_BENCH_REPO": str(REPO)}
+        return subprocess.run(
+            [sys.executable, str(STRESS), "--mode", mode, "--json",
+             "--db", str(self.tmp / "bench.db"), *extra],
+            capture_output=True, text=True, env=env, timeout=150)
+
+    def test_http_mode_end_to_end(self):
+        p = self.run_mode("http", ["--agents", "2", "--ops", "1", "--writers", "0",
+                                   "--fill", "0", "--port", str(free_port())])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        rep = json.loads(p.stdout)
+        self.assertTrue(rep["post"]["audit_ok"], rep["post"]["problems"])
+        self.assertTrue(rep["post"]["seal_ok"])
+        # 就绪探针过了才会真跑起来:必须有发出去的调用,且没有错误
+        self.assertGreater(rep["summary"]["total_calls"], 0)
+        self.assertEqual(rep["summary"]["errors"], {})
+
+    def test_stdio_mode_end_to_end(self):
+        p = self.run_mode("stdio", ["--agents", "3", "--ops", "2"])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        rep = json.loads(p.stdout)
+        self.assertTrue(rep["post"]["audit_ok"], rep["post"]["problems"])
+        self.assertEqual(rep["summary"]["errors"], {}, rep["summary"]["errors"])
+        self.assertGreaterEqual(rep["summary"]["total_calls"], 3)
 
 
 if __name__ == "__main__":
