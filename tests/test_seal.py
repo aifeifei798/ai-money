@@ -306,5 +306,221 @@ class LegacyDbTest(unittest.TestCase):
             self.assertTrue(any("封条" in p for p in audit["problems"]))
 
 
+class IncrementalSealTest(unittest.TestCase):
+    """封条改成哈希链后:热路径只走新行,改/删流水与越权改库照样被发现。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.db = self.dir / "t.db"
+        self.m = AImoney(self.db)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def task(self, agent="coder"):
+        t = self.m.start_work(agent, "一个活", 10000)
+        return t["id"]
+
+    def fill(self, n: int):
+        """灌 n 笔 amount=0 的流水(不动钱,audit 照样过),用来放大全表成本。"""
+        t = self.m.start_work("coder", "灌库用的活", 10000)
+        with self.m.store.tx() as conn:
+            conn.executemany(
+                "INSERT INTO ledger(ts, agent, amount, kind, task_id, verdict,"
+                " reviewer, memo) VALUES(?,?,?,?,?,?,?,?)",
+                [("2026-11-29 00:00:00", "coder", 0, "pay", t["id"], "+", "boss",
+                  "filler") for _ in range(n)])
+            self.m.store.seal(conn, append=False)
+        return t["id"]
+
+    def count_chain_steps(self, fn) -> int:
+        """数一下这次调用里链走了多少步(增量应该只有新行那么多)。"""
+        seen: list[str] = []
+        orig = self.m.store._chain_step
+        self.m.store._chain_step = lambda head, canon: (seen.append(canon), orig(head, canon))[1]
+        try:
+            fn()
+        finally:
+            self.m.store._chain_step = orig
+        return len(seen)
+
+    def state(self) -> tuple[str, int, int]:
+        with sqlite3.connect(self.db) as conn:
+            conn.row_factory = sqlite3.Row
+            got = {r["key"]: r["value"] for r in conn.execute(
+                "SELECT key, value FROM meta WHERE key LIKE 'ledger_chain%'")}
+        return got["ledger_chain"], int(got["ledger_chain_rows"]), int(got["ledger_chain_last"])
+
+    def test_settle_only_extends_the_chain(self):
+        self.fill(2000)
+        before = self.state()
+        steps = self.count_chain_steps(
+            lambda: self.m.settle_task(1, 300, "一笔工资", reviewer="boss"))
+        self.assertEqual(steps, 1, "记账热路径不该全表重走链")
+        after = self.state()
+        self.assertEqual((before[1] + 1, before[2] + 1), (after[1], after[2]))
+        self.assertNotEqual(before[0], after[0])
+        self.assertTrue(self.m.store.verify_seal())
+        self.assertTrue(self.m.audit()["ok"])
+
+    def test_edit_and_delete_rebuild_the_chain(self):
+        self.fill(500)
+        self.m.settle_task(1, 300, "工资", "boss")
+        steps = self.count_chain_steps(lambda: self.m.edit_entry(2, 600, "改大了"))
+        # fill(500) + 刚记的一笔 = 501 行,改一行必须整条链重走
+        self.assertEqual(steps, 501, "改流水必须全量重算")
+        self.assertTrue(self.m.store.verify_seal())
+        steps = self.count_chain_steps(lambda: self.m.delete_entry(1))
+        self.assertEqual(steps, 500)
+        self.assertTrue(self.m.store.verify_seal())
+        self.assertTrue(self.m.audit()["ok"])
+
+    def inject_row(self, amount=1000000000):
+        conn = sqlite3.connect(self.db)
+        conn.execute("INSERT INTO ledger(ts, agent, amount, kind, task_id,"
+                     " verdict, reviewer) VALUES('2026-11-29 00:00:00','coder',"
+                     f" {amount},'pay',NULL,'+','self')")
+        conn.commit()
+        conn.close()
+
+    def test_out_of_band_append_detected_right_away(self):
+        """往库里塞一行假流水:改完立刻查就露馅(封条对不上 + 钱也对不上)。"""
+        self.task()
+        self.m.settle_task(1, 300, "工资", "boss")
+        self.inject_row()
+        self.assertFalse(self.m.store.verify_seal())
+        audit = self.m.audit()
+        self.assertFalse(audit["ok"])
+        self.assertTrue(any("封条" in x for x in audit["problems"]), audit["problems"])
+        self.assertTrue(any("流水重算" in x for x in audit["problems"]),
+                        audit["problems"])
+
+    def test_injected_row_caught_by_money_recompute(self):
+        """注入行被后来的合法记账折进链头时,封条窗口会过去 —— 这跟旧设计一样。
+
+        但钱的对账(钱包余额 = Σ流水)是第二道闸,它不看封条,照样抓得住。
+        """
+        self.task()
+        self.m.settle_task(1, 300, "工资", "boss")
+        self.inject_row()
+        self.m.adjust("coder", 1, "一笔正常的调账")   # 这一笔把注入行折进链头
+        self.assertIsNone(self.m.store.seal_alarm())   # id 连续,没被当成越权
+        audit = self.m.audit()
+        self.assertFalse(audit["ok"])
+        self.assertTrue(any("流水重算" in x for x in audit["problems"]),
+                        audit["problems"])
+
+    def test_id_gap_in_the_tail_flags_the_alarm(self):
+        """链尾之后 id 跳号(有人伪造 AUTOINCREMENT 塞行):报警并全量重算,不当追加。"""
+        self.task()
+        self.m.settle_task(1, 300, "工资", "boss")
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE sqlite_sequence SET seq=50 WHERE name='ledger'")
+        conn.commit()
+        conn.close()
+        self.m.adjust("coder", 1, "调账")   # 新行 id=51,链尾 1 → 不连续
+        alarm = self.m.store.seal_alarm()
+        self.assertIsNotNone(alarm)
+        self.assertTrue(any("封条链告警" in x for x in self.m.audit()["problems"]),
+                        self.m.audit()["problems"])
+
+    def test_out_of_band_delete_detected(self):
+        self.task()
+        self.m.settle_task(1, 300, "工资", "boss")
+        conn = sqlite3.connect(self.db)
+        conn.execute("DELETE FROM ledger WHERE id=1")
+        conn.commit()
+        conn.close()
+        self.assertFalse(self.m.store.verify_seal())
+        self.assertFalse(self.m.audit()["ok"])
+
+    def _alarm_after_delete(self, target: int) -> str:
+        """删掉某条流水后再记一笔合法账,返回热路径留下的告警文本。"""
+        self.task()
+        self.m.settle_task(1, 300, "工资", "boss")
+        self.m.settle_task(1, 200, "再一笔", "boss")
+        conn = sqlite3.connect(self.db)
+        conn.execute("DELETE FROM ledger WHERE id=?", (target,))
+        conn.commit()
+        conn.close()
+        self.assertIsNone(self.m.store.seal_alarm())   # 改完没记账时还没触发热路径
+        self.m.adjust("coder", 100, "一笔正常的调账")
+        return self.m.store.seal_alarm() or ""
+
+    def test_out_of_band_tail_delete_flags_alarm_on_next_write(self):
+        """删掉链尾那行:下一次记账靠「最大 id ≠ 链尾」抓到。"""
+        alarm = self._alarm_after_delete(2)
+        self.assertTrue(alarm, alarm)
+        self.assertIn("疑似绕过 core", alarm)
+        self.assertFalse(self.m.audit()["ok"])
+        self.assertTrue(any("封条链告警" in x for x in self.m.audit()["problems"]))
+
+    def test_out_of_band_middle_delete_flags_alarm_on_next_write(self):
+        """删掉中间那行:最大 id 没变,靠「行数对不上」抓到。"""
+        alarm = self._alarm_after_delete(1)
+        self.assertTrue(alarm, alarm)
+        self.assertIn("疑似绕过 core", alarm)
+        self.assertFalse(self.m.audit()["ok"])
+
+    def test_bad_legacy_seal_does_not_get_laundered(self):
+        """老库摘要对不上时不许顺手建链 —— 否则升级一次就把篡改洗白了。"""
+        self.task()
+        self.m.settle_task(1, 300, "工资", "boss")
+        conn = sqlite3.connect(self.db)
+        conn.execute("DELETE FROM meta WHERE key='ledger_chain'")
+        conn.execute("UPDATE meta SET value='deadbeef' WHERE key='ledger_seal'")
+        conn.commit()
+        conn.close()
+        m2 = AImoney(self.db)
+        with sqlite3.connect(self.db) as conn:
+            conn.row_factory = sqlite3.Row
+            keys = {r["key"] for r in conn.execute(
+                "SELECT key FROM meta WHERE key LIKE 'ledger_%'")}
+        self.assertNotIn("ledger_chain", keys)   # 没建链
+        self.assertFalse(m2.store.chain_present())
+        self.assertFalse(m2.store.verify_seal())
+        self.assertFalse(m2.audit()["ok"])
+
+    def legacy_digest_in_meta(self) -> str:
+        conn = sqlite3.connect(self.db)
+        conn.row_factory = sqlite3.Row
+        try:
+            return conn.execute(
+                "SELECT value FROM meta WHERE key='ledger_seal'").fetchone()["value"]
+        finally:
+            conn.close()
+
+    def test_audit_refreshes_legacy_digest_only_when_asked(self):
+        """热路径(记账台每次都调 audit)不能做 O(全库)的 legacy 重算。"""
+        self.task()
+        self.m.settle_task(1, 300, "工资", "boss")
+        stale = self.legacy_digest_in_meta()
+        self.m.settle_task(1, 200, "再一笔", "boss")
+
+        self.assertTrue(self.m.audit()["ok"])          # 默认不刷新 legacy 摘要
+        self.assertEqual(self.legacy_digest_in_meta(), stale)
+
+        self.assertTrue(self.m.audit(refresh_seal=True)["ok"])
+        fresh = self.legacy_digest_in_meta()
+        self.assertNotEqual(fresh, stale)
+        with sqlite3.connect(self.db) as conn:
+            conn.row_factory = sqlite3.Row
+            self.assertEqual(fresh, self.m.store.ledger_digest(conn))
+
+    def test_audit_does_not_launder_a_stale_legacy_digest(self):
+        """封条对不上时不刷新 legacy —— 篡改证据不能被对账顺手抹掉。"""
+        self.task()
+        self.m.settle_task(1, 300, "工资", "boss")
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE ledger SET amount=9999 WHERE id=1")
+        conn.commit()
+        conn.close()
+        before = self.legacy_digest_in_meta()
+        audit = self.m.audit(refresh_seal=True)
+        self.assertFalse(audit["ok"])
+        self.assertEqual(self.legacy_digest_in_meta(), before)
+
+
 if __name__ == "__main__":
     unittest.main()

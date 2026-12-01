@@ -361,7 +361,7 @@ def cmd_reinstate(a):
 
 def cmd_audit(a):
     m = AImoney(a.db)
-    rep = m.audit()
+    rep = m.audit(refresh_seal=True)   # 顺手把 legacy 全表摘要刷成当前值
     if rep["ok"]:
         print("✅ 对账通过:钱包余额、累计收入、结算单与流水全部一致")
     else:

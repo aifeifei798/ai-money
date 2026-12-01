@@ -3,11 +3,16 @@
 金额一律用整数「分」存储,杜绝浮点误差;默认库文件在项目 data/ 目录,
 可用环境变量 AIMONEY_DB 覆盖。
 
-账本封条(tamper-evident):每次流水变动后,把全部流水按 id 序 canonical
-序列化,HMAC-SHA256(封条密钥) 存进 meta 表。封条密钥在 data/ledger.key
-(AIMONEY_LEDGER_KEY 可覆盖),缺失时自动生成并 chmod 600。它不授予任何
-权限——但只拿到库文件的人改流水后封条必然对不上,audit 能立刻看出。
-把数据库挪到别处时,记得连 ledger.key 一起挪,否则 audit 会报封条不符。
+账本封条(tamper-evident):流水按 id 序 canonical 序列化后逐条接进一条
+HMAC-SHA256 **哈希链**(封条密钥 → 链头存 meta 的 ledger_chain)。热路径上
+「记一笔」只要 O(新行数),不再全表重算 —— 老实现每笔都要重算全库,几万条
+流水时一次记账要几百毫秒,100 个 agent 并发就直接把写锁排队排爆。
+链头仍然只有持有密钥的人算得出:改库(改/删/塞流水)后全量重走链必然对不上,
+audit 能立刻看出。把数据库挪到别处时记得连 ledger.key 一起挪,否则 audit 报封条不符。
+
+老库兼容:meta 里还有 `ledger_seal`(旧版全表摘要)。升级时先按老摘要核对一次,
+核对得过才建链;核对不过**不建链**(不洗白),继续走老校验路径。摘要本身只在
+`audit(refresh_seal=True)`(CLI)里重算刷新 —— 记账与记账台的热路径不做 O(全库)的活。
 """
 from __future__ import annotations
 
@@ -25,10 +30,17 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 DEFAULT_DB = DATA_DIR / "aiwallet.db"
 
-LEDGER_SEAL_KEY = "ledger_seal"
+LEDGER_SEAL_KEY = "ledger_seal"        # 旧版全表 HMAC 摘要(兼容层,audit 刷新)
+LEDGER_CHAIN_KEY = "ledger_chain"      # 哈希链链头(热路径唯一要写的东西)
+LEDGER_CHAIN_ROWS = "ledger_chain_rows"  # 已接进链的流水条数
+LEDGER_CHAIN_LAST = "ledger_chain_last"  # 链尾流水的 id(纯追加时下一个 id = last+1)
+LEDGER_CHAIN_ALARM = "ledger_chain_alarm"  # 链与库里流水对不上的原因(疑似越权改库)
 LEDGER_SEAL_ENV = "AIMONEY_LEDGER_KEY"
 LEDGER_SEAL_FIELDS = ("id", "ts", "agent", "amount", "kind", "task_id",
                       "verdict", "reviewer", "memo")
+# 封条要覆盖的列(不含 tags:它在 0.5 之后才加,老封条不能作废)
+LEDGER_QUERY = ("SELECT id, ts, agent, amount, kind, task_id, verdict,"
+                " reviewer, memo FROM ledger")
 
 # 没传 session 的任务一律归进这个「未归组」桶(每 agent 一条,session='' 即该桶的哨兵值)。
 UNFILED_SESSION = ""
@@ -95,6 +107,9 @@ CREATE TABLE IF NOT EXISTS ledger (
     tags     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_agent ON ledger(agent);
+-- 记账热路径每笔都要算「该任务账户的净额/笔数」;没有这个索引就是一次全表扫描,
+-- 流水上万条时它比哈希还贵(和封条一起把写事务拖到秒级)。
+CREATE INDEX IF NOT EXISTS idx_ledger_task ON ledger(task_id);
 
 CREATE TABLE IF NOT EXISTS settlements (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -258,10 +273,18 @@ class Store:
                     conn.execute(
                         "UPDATE settlements SET ledger_id=? WHERE id=?",
                         (led[idx]["id"], srow["id"]))
-            # 首次封存:老库补封条基线(此后的任何改动都会被 audit 看出)
-            if conn.execute(
-                    "SELECT 1 FROM meta WHERE key=?", (LEDGER_SEAL_KEY,)).fetchone() is None:
-                self.seal(conn)
+            # 封条基线(幂等):新库建链并落一份 legacy 摘要;老库(只有 legacy 摘要)
+            # 先按老口径核对一次 —— 核对得过才建链,核对不过**不建链**(不洗白篡改),
+            # verify_seal 会继续走 legacy 路径并报「封条不符」。建链本身是 O(全库),
+            # 只在升级那一次发生,之后热路径走增量。
+            if self._chain_state(conn) is None:
+                legacy = conn.execute(
+                    "SELECT value FROM meta WHERE key=?", (LEDGER_SEAL_KEY,)).fetchone()
+                if legacy is None:
+                    self.seal(conn, append=False)
+                    self.refresh_legacy_seal(conn)
+                elif hmac.compare_digest(legacy["value"], self.ledger_digest(conn)):
+                    self.seal(conn, append=False)
         self._protect_files()  # 已有封条的老库也要收紧文件权限
 
     def _protect_files(self) -> None:
@@ -331,31 +354,150 @@ class Store:
                 pass
         return self._seal_key_cache
 
+    def _row_canon(self, row: sqlite3.Row) -> str:
+        """一条流水的 canonical JSON —— 链与 legacy 摘要共用同一种写法。"""
+        return json.dumps({f: row[f] for f in LEDGER_SEAL_FIELDS},
+                          separators=(",", ":"), sort_keys=True)
+
+    def _chain_step(self, head: str, canon: str) -> str:
+        """链头 → HMAC(key, 链头 ‖ 本行)。没有密钥就算不出下一步。"""
+        return hmac.new(self._ledger_key().encode("utf-8"),
+                        f"{head}{canon}".encode("utf-8"),
+                        hashlib.sha256).hexdigest()
+
     def ledger_digest(self, conn: sqlite3.Connection) -> str:
-        """当前全部流水(按 id 序)的 HMAC-SHA256 封条摘要。"""
-        rows = conn.execute(
-            "SELECT id, ts, agent, amount, kind, task_id, verdict, reviewer, memo"
-            " FROM ledger ORDER BY id").fetchall()
+        """当前全部流水(按 id 序)的 HMAC-SHA256 摘要 —— legacy 算法,全表 O(N)。
+
+        热路径别调它,只给 legacy 兼容层与 audit 用。
+        """
+        rows = conn.execute(f"{LEDGER_QUERY} ORDER BY id").fetchall()
         canon = json.dumps([{f: row[f] for f in LEDGER_SEAL_FIELDS} for row in rows],
                            separators=(",", ":"), sort_keys=True)
         return hmac.new(self._ledger_key().encode("utf-8"),
                         canon.encode("utf-8"), hashlib.sha256).hexdigest()
 
-    def seal(self, conn: sqlite3.Connection) -> str:
-        """重算并落盘封条;每个改流水的事务末尾必须调一次。"""
-        digest = self.ledger_digest(conn)
-        conn.execute(
+    def _meta_upsert(self, conn: sqlite3.Connection, pairs) -> None:
+        conn.executemany(
             "INSERT INTO meta(key, value) VALUES(?, ?)"
             " ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (LEDGER_SEAL_KEY, digest))
-        self._protect_files()
-        return digest
+            [(k, str(v)) for k, v in pairs])
+
+    def _chain_state(self, conn: sqlite3.Connection) -> tuple[str, int, int] | None:
+        """已落盘的链状态 `(head, rows, last_id)`;老库还没建链时返回 None。"""
+        got = {r["key"]: r["value"] for r in conn.execute(
+            "SELECT key, value FROM meta WHERE key IN (?,?,?)",
+            (LEDGER_CHAIN_KEY, LEDGER_CHAIN_ROWS, LEDGER_CHAIN_LAST))}
+        if LEDGER_CHAIN_KEY not in got:
+            return None
+        try:
+            return (got[LEDGER_CHAIN_KEY], int(got[LEDGER_CHAIN_ROWS]),
+                    int(got[LEDGER_CHAIN_LAST]))
+        except (KeyError, ValueError):
+            return None
+
+    def _chain_walk(self, conn: sqlite3.Connection, head: str = "",
+                    after_id: int = 0) -> tuple[str, int, int]:
+        """把 `id > after_id` 的流水按 id 序接进链,返回 `(链头, 接了几条, 链尾 id)`。"""
+        rows, last = 0, after_id
+        for row in conn.execute(f"{LEDGER_QUERY} WHERE id > ? ORDER BY id",
+                                (after_id,)):
+            head = self._chain_step(head, self._row_canon(row))
+            rows += 1
+            last = row["id"]
+        return head, rows, last
+
+    def _chain_rebuild(self, conn: sqlite3.Connection,
+                       clear_alarm: bool = True) -> str:
+        """全量重走链并落盘。
+
+        `clear_alarm=False` 用在「这次重算是被越权改动逼出来的」路径上 —— 告警要留着,
+        好让 audit 报得出来(core 自己改/删流水走 `clear_alarm=True`,那是正当的)。
+        """
+        head, rows, last = self._chain_walk(conn)
+        self._meta_upsert(conn, [(LEDGER_CHAIN_KEY, head),
+                                 (LEDGER_CHAIN_ROWS, rows),
+                                 (LEDGER_CHAIN_LAST, last)])
+        if clear_alarm:
+            conn.execute("DELETE FROM meta WHERE key=?", (LEDGER_CHAIN_ALARM,))
+        return head
+
+    def seal(self, conn: sqlite3.Connection, append: bool = True) -> str:
+        """封条。每个动过流水的事务末尾必须调一次。
+
+        `append=True`(默认,快路径):只把链尾之后**新追加**的流水接进链,
+        O(新行数)。记账(追加一笔流水)走这条,不再全表重算 —— 老实现每笔记账都要
+        重算全库,几万条流水时一次记账要几百毫秒,100 个 agent 并发会把写锁排队排爆。
+        `append=False`:全量重算 —— 改/删流水后必须走这条(改一行会让整条链失配),
+        顺手清掉链告警。链状态缺失(老库首次升级)也走全量。
+
+        快路径上顺带做一次越权检查:库里最大 id 必须等于「链尾 + 新行数」,行数必须
+        等于「链已覆盖的行数 + 新行数」。对不上就是有人绕过 core 动了流水(删行 /
+        伪造 id 塞行)—— **不把它当追加接着算**,先写一条告警再全量重算,告警留着给
+        audit 报出来。改已有行的金额不改变 id 与行数,快路径看不出来,由 audit 整条链
+        重走兜底。(这两条查询走主键索引 / `OP_NumRows`,是常数级,不扫全表。)
+        """
+        state = self._chain_state(conn)
+        if append and state is not None:
+            head, rows, last = state
+            new = conn.execute(f"{LEDGER_QUERY} WHERE id > ? ORDER BY id",
+                               (last,)).fetchall()
+            mx_row = conn.execute("SELECT id FROM ledger ORDER BY id DESC LIMIT 1").fetchone()
+            mx = mx_row["id"] if mx_row else 0
+            n_rows = conn.execute("SELECT COUNT(*) AS c FROM ledger").fetchone()["c"]
+            if mx == last and len(new) == 0 and rows == n_rows:
+                return head                       # 这条事务没动流水
+            if mx != last + len(new) or rows + len(new) != n_rows:
+                self._meta_upsert(conn, [(LEDGER_CHAIN_ALARM,
+                                          f"链尾 {last} / 已封 {rows} 行,"
+                                          f"库里最大 id {mx} / 共 {n_rows} 行"
+                                          f"(链尾之后 {len(new)} 条新行)"
+                                          ":疑似绕过 core 删/塞流水,已全量重走链)")])
+                return self._chain_rebuild(conn, clear_alarm=False)
+            for row in new:
+                head = self._chain_step(head, self._row_canon(row))
+            self._meta_upsert(conn, [(LEDGER_CHAIN_KEY, head),
+                                     (LEDGER_CHAIN_ROWS, rows + len(new)),
+                                     (LEDGER_CHAIN_LAST, new[-1]["id"])])
+            return head
+        return self._chain_rebuild(conn)
+
+    def refresh_legacy_seal(self, conn: sqlite3.Connection) -> bool:
+        """重算并落盘 legacy 全表摘要;返回它与旧值是否一致。
+
+        O(全库)。只有 `audit(refresh_seal=True)` 调它(CLI 对账),热路径不碰 ——
+        摘要因此可能滞后,真值校验走链。给外部脚本读 `meta['ledger_seal']` 留个口径。
+        """
+        digest = self.ledger_digest(conn)
+        old = conn.execute("SELECT value FROM meta WHERE key=?",
+                           (LEDGER_SEAL_KEY,)).fetchone()
+        match = old is not None and hmac.compare_digest(old["value"], digest)
+        self._meta_upsert(conn, [(LEDGER_SEAL_KEY, digest)])
+        return match
+
+    def seal_alarm(self) -> str | None:
+        """越权改库的告警(链尾与新行对不上);没有就返回 None。"""
+        row = self.q1("SELECT value FROM meta WHERE key=?", (LEDGER_CHAIN_ALARM,))
+        return row["value"] if row else None
+
+    def chain_present(self) -> bool:
+        """这张库已经用上哈希链了吗(老库还没升级就是 False)。"""
+        return self.q1("SELECT 1 FROM meta WHERE key=?",
+                       (LEDGER_CHAIN_KEY,)) is not None
 
     def verify_seal(self) -> bool:
-        """封条是否完好(独立读连接重算比对)。"""
+        """封条是否完好 —— 全量重走链比对。
+
+        O(全库),不在热路径上(热路径只写链头)。老库(还没有链)退回 legacy
+        摘要比对。
+        """
         with self.read() as conn:
-            stored = conn.execute(
-                "SELECT value FROM meta WHERE key=?", (LEDGER_SEAL_KEY,)).fetchone()
-            if stored is None:
-                return False
-            return hmac.compare_digest(stored["value"], self.ledger_digest(conn))
+            state = self._chain_state(conn)
+            if state is None:
+                stored = conn.execute(
+                    "SELECT value FROM meta WHERE key=?", (LEDGER_SEAL_KEY,)).fetchone()
+                if stored is None:
+                    return False
+                return hmac.compare_digest(stored["value"], self.ledger_digest(conn))
+            head, rows, last = self._chain_walk(conn)
+            return (hmac.compare_digest(state[0], head)
+                    and state[1] == rows and state[2] == last)

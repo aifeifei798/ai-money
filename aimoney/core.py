@@ -11,8 +11,9 @@
 - start_work 传 session/project 就归进对应项目(同 agent + 同 session 复用一条);
   不传就进该 agent 的「未归组」桶(store.UNFILED_SESSION)。
 - 每条流水生成一张结算单(工资条),agent 通过 check_settlements 领取。
-- 流水只在核算时写入,雇主纠错(edit/delete entry)可改删;每次流水变动后
-  必须重算账本封条(store.seal),audit 校验封条与「从流水重算」的一致性。
+- 流水只在核算时写入,雇主纠错(edit/delete entry)可改删;每次流水变动后必须调
+  `store.seal(conn)` 更新封条(哈希链:追加走增量,改/删传 `append=False` 全量重走),
+  audit 校验封条与「从流水重算」的一致性。
 """
 from __future__ import annotations
 
@@ -439,7 +440,7 @@ class AImoney:
                 "INSERT INTO settlements(ts, agent, task_id, amount, verdict,"
                 " verdict_note, reviewer, body, ledger_id) VALUES(?,?,?,?,?,?,?,?,?)",
                 (ts, agent, task_id, amount_fen, verdict, memo, reviewer, body, ledger_id))
-            self.store.seal(conn)  # 流水动了,封条必须跟着重算
+            self.store.seal(conn)  # 只追加了一条流水 → 增量封条(O(新行)),别全表重算
         return {"task_id": task_id, "agent": agent, "amount": amount_fen,
                 "ledger_id": ledger_id, "net": net, "entries": entries,
                 "balance": new_balance, "tags": split_tags(tag_str), "body": body,
@@ -505,7 +506,7 @@ class AImoney:
                 " verdict_note, reviewer, body, ledger_id) VALUES(?,?,?,?,?,?,?,?,?)",
                 (now(), agent, task["id"], amount_fen, new_sign, memo, reviewer,
                  body, ledger_id))
-            self.store.seal(conn)
+            self.store.seal(conn, append=False)  # 改了已有流水 → 整条链失配,全量重算
         return {"ledger_id": ledger_id, "task_id": task["id"], "agent": agent,
                 "amount": amount_fen, "net": net, "entries": entries,
                 "balance": new_balance, "tags": split_tags(tag_str), "body": body,
@@ -525,7 +526,7 @@ class AImoney:
                 (row["amount"], row["amount"], agent))
             conn.execute("DELETE FROM ledger WHERE id=?", (ledger_id,))
             conn.execute("DELETE FROM settlements WHERE ledger_id=?", (ledger_id,))
-            self.store.seal(conn)
+            self.store.seal(conn, append=False)  # 删流水 → 链尾之后的全部重算
             net = conn.execute(
                 "SELECT COALESCE(SUM(amount),0) AS n FROM ledger WHERE task_id=?",
                 (row["task_id"],)).fetchone()["n"]
@@ -593,7 +594,7 @@ class AImoney:
                                     (pid,)).fetchone():
                     conn.execute("DELETE FROM projects WHERE id=?", (pid,))
                     pruned = 1
-            self.store.seal(conn)
+            self.store.seal(conn, append=False)  # 连带删了一批流水 → 全量重算
             balance = self._balance_of(conn, agent)
         return {"task_id": task_id, "agent": agent, "project_id": pid,
                 "removed_net": res["removed_net"], "entries": res["entries"],
@@ -614,7 +615,7 @@ class AImoney:
                 "SELECT id FROM tasks WHERE project_id=?", (project_id,)).fetchall()]
             res = self._purge_tasks(conn, ids)
             conn.execute("DELETE FROM projects WHERE id=?", (project_id,))
-            self.store.seal(conn)
+            self.store.seal(conn, append=False)  # 连带删了一批流水 → 全量重算
             balance = self._balance_of(conn, proj["agent"])
         return {"project_id": project_id, "agent": proj["agent"], "name": proj["name"],
                 "session": proj["session"], "tasks": len(ids), "entries": res["entries"],
@@ -646,7 +647,7 @@ class AImoney:
                     f"钱包 {agent} 名下还有 {tasks} 个任务账户(挂在 {projects} 条项目下),"
                     f"先 task-del / project-del 再删钱包")
             conn.execute("DELETE FROM wallets WHERE agent=?", (agent,))
-            self.store.seal(conn)
+            self.store.seal(conn, append=False)  # 少见路径,直接全量重算,图个稳
         return {"agent": agent, "removed_balance": w["balance"]}
 
     # ---------- 人事:解雇 / 复职 ----------
@@ -990,8 +991,14 @@ class AImoney:
                 conn.execute("DELETE FROM meta WHERE key=?", (HOUSE_RULES_KEY,))
         return text
 
-    def audit(self) -> dict:
-        """对账:从流水重算钱包,核对结算单与流水一致。"""
+    def audit(self, refresh_seal: bool = False) -> dict:
+        """对账:从流水重算钱包,核对结算单与流水一致。
+
+        `refresh_seal=True` 顺带把 legacy 全表摘要(`meta['ledger_seal']`)重算刷新一遍 ——
+        这是 O(全库),只有 CLI `audit`(用户主动发起)传 True;记账台每次刷新都会调
+        audit,热路径上别做。封条完好才刷新:老库没升级(没有链)时,那行 legacy 摘要
+        是篡改证据,刷新它等于把账洗白。
+        """
         problems = []
         wallets = self.store.q("SELECT * FROM wallets")
         sums = {r["agent"]: r for r in self.store.q(
@@ -1031,11 +1038,21 @@ class AImoney:
                 "SELECT id, task_id FROM ledger"
                 " WHERE kind IN ('pay','partial','penalty') AND task_id IS NULL"):
             problems.append(f"流水 #{row['id']} 是任务结算却没有挂任务")
-        # 封条:流水必须与 HMAC 封条一致 —— 直接改库(不经 core)必被发现
-        if not self.store.verify_seal():
+        # 封条:流水必须与哈希链一致 —— 直接改库(不经 core)必被发现
+        sealed = self.store.verify_seal()
+        if not sealed:
             problems.append(
                 "账本封条不符或缺失:流水可能被直接改库(改库时封条未重算,"
                 "或库与封条密钥目录不同步)")
+        alarm = self.store.seal_alarm()
+        if alarm:
+            problems.append(f"封条链告警:{alarm}")
+        # 链完好才把 legacy 全表摘要刷成当前值(给外部脚本一个可信的口径)。
+        # 老库还没升级时 legacy 那行是篡改证据,不刷新 = 不洗白。
+        # 这一步是 O(全库),调用方自己决定要不要做(refresh_seal)。
+        if refresh_seal and sealed and self.store.chain_present():
+            with self.store.tx() as conn:
+                self.store.refresh_legacy_seal(conn)
         return {"ok": not problems, "problems": problems}
 
     # ---------- 查询 ----------
@@ -1116,8 +1133,15 @@ class AImoney:
     def check_settlements(self, agent: str) -> list[str]:
         """领取未读结算单(工资条),领完标记已读。
 
-        读取与标记在同一事务里完成,避免并发窗口里工资条被标已读却没送达。
+        没有未读时走只读路径(不开写事务) —— 这是 agent 开场必调的方法,老实现
+        无条件 `BEGIN IMMEDIATE`,等于让每个「看看有没有工资」的会话都去抢写锁,
+        并发压测里它的 p95 能排到 1.8s。有未读时才进事务,读取 + 标记原子完成,
+        避免并发窗口里工资条被标已读却没送达(抢输的那次重读看到 read=1,返回空)。
         """
+        unread = self.store.q1(
+            "SELECT 1 FROM settlements WHERE agent=? AND read=0 LIMIT 1", (agent,))
+        if unread is None:
+            return []
         with self.store.tx() as conn:
             rows = conn.execute(
                 "SELECT * FROM settlements WHERE agent=? AND read=0 ORDER BY id",

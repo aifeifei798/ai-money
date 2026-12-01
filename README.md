@@ -96,7 +96,11 @@ Notes:
   without `AIMONEY_MCP_TOKEN`.
 - Per-client identity: send `X-Aimoney-Agent: <name>` to give each machine its
   own wallet; omit it to fall back to `AIMONEY_AGENT` (default `default-agent`).
-- Upgrades: `docker compose pull && docker compose up -d` (data survives).
+- Upgrades: `docker compose pull && docker compose up -d` (data survives). The
+  ledger seal migrates on first start from the old whole-table digest to a hash
+  chain; if the old digest fails to verify, migration refuses to build the chain
+  (a tampered ledger stays tampered). After upgrading, run `aimoney audit` once
+  — it refreshes the legacy digest, so older binaries still verify the seal.
 
 ## Wiring it to your AI
 
@@ -253,7 +257,7 @@ And the employer's side of the conversation: **house rules** (`aimoney rules --s
 1. **Privilege split**: the AI side (MCP/CLI) has **no money-moving tools**; opening an account moves nothing; +/− entries only happen on the employer side with the key, and the amount is the employer's call.
 2. **Employer key**: `data/admin.key` (chmod 600) or `AIMONEY_ADMIN_KEY`; all employer-side ops (`settle/entry-edit/entry-del/task-del/project-del/wallet-del/adjust`) verify it.
 3. **Every entry is tied to a task**: task_id + verdict (+/−) + reviewer. The employer may edit/delete entries to fix mistakes (against add-only hoarding and sloppy bookkeeping), but corrections update the wallet balance and the pay stub **in the same transaction**.
-4. **Audit + ledger seal**: every money operation recomputes an HMAC-SHA256 seal of the whole ledger (`meta` table; key in `data/ledger.key`, chmod 600, or `AIMONEY_LEDGER_KEY`). `aimoney audit` recomputes every wallet from the ledger, cross-checks settlements against entries, and verifies the seal — direct DB edits that skip the core are caught. Move the DB somewhere else, and you must move its `ledger.key` too, or the audit reports a seal mismatch. Bookkeeping metadata (`tasks.project_id`, `tasks.self_grade`, `ledger.tags`) is intentionally **not** in the seal, so databases written by older builds keep verifying after an in-place upgrade.
+4. **Audit + ledger seal**: the ledger is sealed as an HMAC-SHA256 **hash chain** — each entry is folded into the previous chain head, and the head plus row count / tail id live in the `meta` table (key in `data/ledger.key`, chmod 600, or `AIMONEY_LEDGER_KEY`). Appending an entry is O(new rows), not a re-hash of the whole table: the old full-table digest made one bookkeeping call take hundreds of ms once the ledger grew past a few thousand rows, and concurrent agents then queued on the write lock. Edits and deletes rebuild the chain (`seal(conn, append=False)`). `aimoney audit` recomputes every wallet from the ledger, cross-checks settlements against entries, and re-walks the whole chain — direct DB edits that skip the core are caught, and a tail whose ids skip (rows deleted or forged in-place) raises a tamper alarm rather than being folded in. Move the DB somewhere else, and you must move its `ledger.key` too, or the audit reports a seal mismatch. Bookkeeping metadata (`tasks.project_id`, `tasks.self_grade`, `ledger.tags`) is intentionally **not** in the seal, so databases written by older builds keep verifying after an in-place upgrade.
 5. **Honest threat model**: an AI that can run arbitrary shell as the same OS user can technically read the key file or the DB — the goal here is "no casual self-payment + a fully auditable trail", not defense against a malicious AI. To harden: put `data/` under a separate user the AI can't write, or run the wallet service under its own account.
 
 ## Data & configuration
@@ -290,6 +294,7 @@ aimoney/
   webui.py      employer accounts desk (stdlib http.server + embedded frontend)
   www/          desk frontend, bilingual EN/中文, light+dark themes
 tests/          unittest: core / pay stub / seal / keys / MCP stdio+http / web desk
+tools/stress.py concurrency harness (stdlib only): hammer the ledger with N agents
 Dockerfile      multi-arch image (built by GitHub Actions → ghcr.io)
 docker-compose.yml  web + mcp pair sharing ./data
 serve.sh        install + service management + one-command agent wiring
@@ -297,6 +302,21 @@ bin/aimoney     CLI entry (same as python3 -m aimoney)
 ```
 
 Run tests: `python3 -m unittest discover -s tests`
+
+Run the concurrency harness (stdlib only; never touches your real `data/aiwallet.db`,
+it refuses that path unless you pass `--force`):
+
+```bash
+python3 tools/stress.py --mode direct --agents 100 --ops 20 --writers 8 --fill 100000 --json
+python3 tools/stress.py --mode http   --agents 100 --ops 20
+python3 tools/stress.py --mode stdio  --agents 60
+```
+
+`--mode direct` hammer the core from N processes (one SQLite connection each),
+`http` runs the MCP HTTP transport with N concurrent identities, `stdio` measures
+the cost of N agents coming online. `--writers N` adds employer-side bookkeeping
+processes so the hot task account is actually contended. It reports throughput,
+p50/p95/p99 per op, `database is locked` counts, and an audit of the ledger after.
 
 ## License
 

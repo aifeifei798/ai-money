@@ -326,10 +326,14 @@ localStorage,只发往本机),读接口同样要带同一把密钥。
 3. **入账必挂任务**:每笔资金变动都引用 task_id + verdict(+/−) + reviewer,
    核算时追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水。
    删除类操作(`project-del`/`wallet-del`)同样要密钥,且只允许删空钱包。
-4. **对账审计 + 账本封条**:每次流水变动后 core 重算账本的 HMAC-SHA256 封条
-   (`meta` 表;密钥在 `data/ledger.key`,600,或 `AIMONEY_LEDGER_KEY`),
-   `aimoney audit` 从流水重算每个钱包、核对结算单与流水一致、并校验封条 ——
-   绕过 core 直接改库必被发现;换库记得连 `ledger.key` 一起挪,否则封条对不上。
+4. **对账审计 + 账本封条**:流水以 HMAC-SHA256 **哈希链**封存(每条流水接进上一条
+   的链头,链头 + 行数 + 链尾 id 存 `meta` 表;密钥在 `data/ledger.key`,600,或
+   `AIMONEY_LEDGER_KEY`)。追加一笔流水的代价是 O(新行),不再重算全表 —— 老实现
+   每笔记账都要重算全库,流水上万条后一次记账要几百毫秒,并发 agent 全排在写锁上。
+   改/删已有流水必须 `seal(conn, append=False)` 全量重走链。`aimoney audit` 从流水
+   重算每个钱包、核对结算单与流水一致、并整条链重走一遍 —— 绕过 core 直接改库必
+   被发现;链尾之后 id 跳号(库里删过流水或伪造 id 塞行)会触发越权告警,而不是被
+   当成追加接下去。换库记得连 `ledger.key` 一起挪,否则封条对不上。
 5. **诚实威胁模型**:同一 OS 用户下能跑任意 shell 的 AI 理论上可以读密钥文件
    或改库文件 —— 本项目的目标是「杜绝顺手自发自付 + 全程留痕可审计」,不是对抗
    恶意 AI。要加固:把 data/ 放到 AI 不可写的独立用户目录,或让钱包服务跑在
@@ -359,7 +363,9 @@ localStorage,只发往本机),读接口同样要带同一把密钥。
 auto/manual/reinstate/rehired、`loss`、`undone`)/ `meta`(账本封条)。职级与价带见
 上文「Google 式职级与价带」。旧库就地升级、封条照样能验过:分组回填成「未归组」桶、
 工号从所属项目的会话回填,`employment.rehired_at` 与 `fire_count` 用 `ALTER TABLE`
-补上,已有行按默认值(不会有人被追溯成「已复职」或被重复计数)。
+补上,已有行按默认值(不会有人被追溯成「已复职」或被重复计数)。封条从「全表 HMAC
+摘要」迁成「哈希链」:老摘要核对得过才建链,核对不过就不建链(不洗白);升级后跑一次
+`aimoney audit` 刷新 legacy 摘要,这样旧版本的二进制也还能验过封条。
 
 ## 项目结构
 
@@ -375,11 +381,26 @@ aimoney/
   webui.py      雇主记账台(stdlib http.server + 内嵌前端)
   www/          记账台前端(design-forge signal 配方)
 tests/          unittest:核心 / 工资条 / 封条 / 密钥 / MCP 冒烟 / Web 冒烟
+tools/stress.py 并发压测(纯标准库):N 个 agent 同时打账本
 serve.sh        安装 + 服务管理 + 一键接入(agents)
 bin/aimoney     命令行入口(等价 python3 -m aimoney)
 ```
 
 跑测试:`python3 -m unittest discover -s tests`
+
+并发压测(`tools/stress.py`,纯标准库,默认绝不碰线上的 `data/aiwallet.db`,
+除非显式加 `--force`):
+
+```bash
+python3 tools/stress.py --mode direct --agents 100 --ops 20 --writers 8 --fill 100000 --json
+python3 tools/stress.py --mode http   --agents 100 --ops 20
+python3 tools/stress.py --mode stdio  --agents 60
+```
+
+`direct` = N 个进程各持一把连接直调 core;`http` = 起 MCP HTTP 传输,N 个并发身份
+(线程客户端,真实形状);`stdio` = N 个 stdio 子进程,量「N 个 agent 上线」的成本。
+`--writers N` 起雇主侧记账进程,让热点任务账户真的被抢。输出吞吐、每类操作的
+p50/p95/p99、`database is locked` 次数,以及压完的账本体检。
 
 ## 许可
 
