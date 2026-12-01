@@ -467,10 +467,12 @@ class CliTest(unittest.TestCase):
         self.assertEqual(m.wallet("bot")["balance"], before)   # 钱原样
         self.assertEqual(m.employment_status("bot", "w-01")["status"], "dismissed")
 
-        out, _ = run(["--db", str(self.db), "--agent", "bot",
-                      "start", "--title", "复职前接活", "--bounty", "100",
+        out, code = run(["--db", str(self.db), "--agent", "bot",
+                      "start", "--title", "解雇后接活", "--bounty", "100",
                       "--employee", "w-01"])
-        self.assertIn("已被 bot 解雇", out)     # 工号被拉黑,但队友不受牵连
+        self.assertEqual(code, 0, out)           # 解雇不是拉黑:雇主照样能给它派活
+        self.assertIn("已被解雇", out)            # 只是回执里提醒它挂着标记 + 离复职线多远
+        self.assertIn("自动回组", out)
 
     def test_reinstate_back_to_work(self):
         run(["--db", str(self.db), "start", "--title", "干活",

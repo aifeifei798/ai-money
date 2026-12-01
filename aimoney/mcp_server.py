@@ -60,6 +60,10 @@ SERVER_INSTRUCTIONS = (
     "(原样从 $OPENCODE_SESSION_ID 取,别手打抄错,抄错会开出幽灵工位)+ project 为这次"
     "工作流名,同 session 的活自动聚在一起;忘了传或起错名调 task_move 补挂"
     "(不动钱,只能挪你自己的活;已记过账的活工号不能改)。\n"
+    "9. 解雇是【内部机制】,不是拉黑:累计罚款或一笔大亏到线,系统就把你的工号标成"
+    "「已解雇」—— 账照记、结算照发、雇主照样能给你派活。解雇后在这个项目组净赚够"
+    "复职线(默认 $100,见 AIMONEY_REHIRE_NET)就自动回组。看到工资条上的 🚪 别拒绝干活,"
+    "把它当戴罪立功继续干。\n"
 )
 
 
@@ -341,9 +345,11 @@ class AgentServer:
         cred = (f" · 本次价带 {fmt(lo)}-{fmt(hi)}(工号 {t['employee'] or '未编号'}"
                 f" 信誉 {t['reputation']:.2f})")
         warn = f"\n⚠️ {t['warning']}" if t.get("warning") else ""
+        fired = f"🚪 {t['employment_note']}" if t.get("employment_note") else ""
         text = (f"🛠️ 已开工 #{t['id']} [{t['category']}]「{t['title']}」"
                 f"(申报工价 {fmt(t['bounty'])} / 罚金 {fmt(t['penalty'])},"
-                f"雇主记账时说了算){cred}。开干,干完就行!{proj_hint}{warn}")
+                f"雇主记账时说了算){cred}。开干,干完就行!{proj_hint}{warn}"
+                + (f"\n{fired}" if fired else ""))
         hints = ["干完调 finish_work 交活留痕", "别为同一件事再开一个账户"]
         if self.m.house_rules():
             hints.append("雇主写了验收标准,开工前调 house_rules 读")

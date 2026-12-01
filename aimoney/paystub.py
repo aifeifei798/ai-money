@@ -64,7 +64,10 @@ def fired_block(s: dict, employee: str | None = None) -> str | None:
     """该工号已被解雇时的醒目一行(人事状态,不是钱)。
 
     没有员工层(sub 为 None)就返回 None —— 解雇是「工位」级别的事实,
-    项目组视角不需要它(全队不会因为一个人被开除而停摆)。
+    项目组视角不需要它(全队不会因为一个人被开掉而停摆)。
+
+    这行必须说清两件事:解雇只是内部标记,雇主照样能派活;放人是自动的 ——
+    解雇后净赚够复职线就回组,顺便报「还差多少」,让打工人知道自己离回来还有多远。
     """
     if s.get("sub") is None:
         return None
@@ -72,9 +75,17 @@ def fired_block(s: dict, employee: str | None = None) -> str | None:
         return None
     emp = employee if employee is not None else (s.get("employee") or "")
     reason = s.get("fired_reason") or "未写原因"
-    return (f"🚪 你已被解雇({emp or '未编号'} · {s.get('fired_at') or '?'} · {reason}),"
-            "不能再 start_work 开工;账目与余额原样保留,"
-            "复职要雇主做 aimoney reinstate")
+    th = s.get("rehire_net_fen")
+    got = s.get("net_since_fire")
+    line = (f"🚪 你已被解雇({emp or '未编号'} · {s.get('fired_at') or '?'} · {reason}):"
+            "这是 aimoney 的内部标记,账目原样保留,雇主照样能给你派活")
+    if th:
+        gap = max(0, th - (got or 0))
+        line += (f";解雇后净赚够 {fmt(th)} 就自动回组"
+                 f"(已净赚 {fmt(got or 0)},还差 {fmt(gap)})")
+    else:
+        line += ";复职线已关掉,只有雇主手动 reinstate 能放人"
+    return line
 
 
 def employee_line(s: dict, employee: str | None = None,
@@ -225,16 +236,16 @@ def render_settlement(s: dict, task: dict, amount: int,
                       project_name: str | None = None,
                       employee: str | None = None,
                       sub: dict | None = None,
-                      fired: str | None = None) -> str:
+                      employment_note: str | None = None) -> str:
     """结算单全文(生成后存库,AI 领取时原样展示)。
 
     记账式:amount > 0 是挣到的工资,amount < 0 是扣掉的罚款;
     net/entries 是记账后该任务账户的净额与笔数(流水账,可反复记)。
     tags 是雇主选的结构化评语标签;project_name 是该任务所属项目(会话分组)的
     显示名 —— 未归组时为空,不输出。employee/sub 是员工分账层(该工号名下的账与
-    信誉),缺省读快照里的同名键,没有就不输出。fired 是本次记账触发的解雇说明
-    (core._maybe_auto_fire 给的整行),非空就紧跟核算行输出 —— 新参数都带默认值,
-    旧库历史原样渲染。
+    信誉),缺省读快照里的同名键,没有就不输出。employment_note 是本次记账带来的
+    人事状态变化整行(解雇 / 自动复职,core._employment_transition 给的,自带
+    [🚪]/[🔓] 前缀),非空就紧跟核算行输出 —— 新参数都带默认值,旧库历史原样渲染。
     """
     title = task.get("title", f"#{task.get('id')}")
     cat = task.get("category") or "其他"
@@ -252,8 +263,8 @@ def render_settlement(s: dict, task: dict, amount: int,
     if note:
         settle_line += f" · 雇主评语: {note}"
     lines.append(settle_line)
-    if fired:
-        lines.append(f"[🚪 解雇] {fired}")
+    if employment_note:
+        lines.append(employment_note)
     if tags:
         lines.append("[🏷 标签] " + " · ".join(tags))
     if amount > 0 and task.get("bounty"):

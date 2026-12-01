@@ -20,7 +20,7 @@ import sys
 
 from . import __version__, paystub, security
 from .core import (AImoney, CATEGORIES, SELF_GRADE_LABELS, SETTLE_TAGS,
-                   CoreError)
+                   CoreError, rehire_threshold)
 from .money import fmt, parse_money, parse_signed
 from .security import AuthError
 
@@ -121,6 +121,8 @@ def cmd_start(a):
           f" · 本次价带 {fmt(lo)}-{fmt(hi)}(项目组上限 {fmt(t['team_band'][1])})")
     if t["warning"]:
         print(f"⚠️ {t['warning']}")
+    if t.get("employment_note"):
+        print(f"🚪 {t['employment_note']}")
     if a.session:
         p = m.get_project_detail(t["project_id"])
         print(f"   归入项目 #{t['project_id']}「{p['project']['name'] or '未命名'}」"
@@ -341,8 +343,10 @@ def cmd_fire(a):
     r = m.fire_employee(a.agent, a.employee, reason=a.reason or "", actor=a.actor or "employer")
     print(f"🚪 已解雇 {a.agent} 的工号「{r['employee'] or '未编号'}」({r['fired_at']})"
           + (f" · 原因:{r['reason']}" if r["reason"] else "")
-          + "\n账目与余额原样保留,这个工号不能再 start_work;要放人:aimoney reinstate "
-            f"{a.agent} --employee {a.employee}")
+          + "\n只是打标记:账目与余额原样保留,雇主照常能给它派活;"
+          + (f"解雇后净赚够 {fmt(rehire_threshold())} 会自动回组" if rehire_threshold() > 0
+             else "复职线已关掉,只有手动 reinstate 能放人")
+          + f"。要立刻放人:aimoney reinstate {a.agent} --employee \"{a.employee}\"")
 
 
 def cmd_reinstate(a):
@@ -352,7 +356,7 @@ def cmd_reinstate(a):
                              actor=a.actor or "employer")
     print(f"✅ 已复职 {a.agent} 的工号「{r['employee'] or '未编号'}」({r['reinstate_at']})"
           + (f" · 备注:{r['note']}" if r["note"] else "")
-          + " · 钱一分没动,它可以重新登记新活")
+          + " · 钱一分没动,计罚起点已重置为此刻,它可以重新登记新活")
 
 
 def cmd_audit(a):

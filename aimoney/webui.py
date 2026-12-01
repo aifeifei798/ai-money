@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from . import __version__, security
-from .core import AImoney, CoreError, SETTLE_TAGS, fire_thresholds
+from .core import (AImoney, CoreError, SETTLE_TAGS, fire_thresholds, rehire_threshold)
 from .security import AuthError
 
 WWW = Path(__file__).resolve().parent / "www"
@@ -89,8 +89,9 @@ def state_payload(m: AImoney, params: dict | None = None) -> dict:
         "project_total": proj["total"],
         "project_pages": proj["pages"],
         "project_page": proj["page"],
-        # 自动解雇阈值(只读展示):0 = 这条口径关掉
-        "fire_policy": {"total_fines_fen": th_total, "single_loss_fen": th_single},
+        # 解雇/复职阈值(只读展示):解雇线 0 = 这条口径关掉;复职线 0 = 只许雇主手动放人
+        "fire_policy": {"total_fines_fen": th_total, "single_loss_fen": th_single,
+                        "rehire_net_fen": rehire_threshold()},
         # 雇主写给 AI 的验收标准 + 可选扣分标签词表(前端据此渲染 chips)
         "house_rules": m.house_rules(),
         "settle_tags": list(SETTLE_TAGS),

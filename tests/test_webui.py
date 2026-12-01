@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPO))
 
 from aimoney import security, webui
 from aimoney.core import (AImoney, CoreError, FIRE_SINGLE_LOSS_DEFAULT,
-                          FIRE_TOTAL_FINES_DEFAULT)
+                          FIRE_TOTAL_FINES_DEFAULT, REHIRE_NET_DEFAULT)
 
 
 class WebuiTest(unittest.TestCase):
@@ -489,7 +489,8 @@ class WebuiTest(unittest.TestCase):
         self.assertTrue(teams["coder-9"]["has_wallet"])
         self.assertEqual(state["fire_policy"],
                          {"total_fines_fen": FIRE_TOTAL_FINES_DEFAULT,
-                          "single_loss_fen": FIRE_SINGLE_LOSS_DEFAULT})
+                          "single_loss_fen": FIRE_SINGLE_LOSS_DEFAULT,
+                          "rehire_net_fen": REHIRE_NET_DEFAULT})
 
     def test_state_slices_by_agent_and_page(self):
         """state 里的 employees/projects 只是当前页的切片;两个页码各走各的。"""
@@ -619,9 +620,11 @@ class WebuiTest(unittest.TestCase):
         self.assertEqual(row["status"], "dismissed")
         self.assertEqual(state["employee_dismissed"], 1)
         self.assertEqual({x["agent"]: x["dismissed"] for x in state["teams"]}["hr-bot"], 1)
-        # 解雇之后不能再开工:走 MCP/CLI 会拒;web 没有开工接口,这里断言核心层
-        with self.assertRaises(CoreError):
-            m.start_work("hr-bot", "复职前接活", 9000, employee="hr-01")
+        # 解雇不是拉黑:这个工号照样能开工登记,只是回执里带「离复职线还差多少」
+        again = m.start_work("hr-bot", "解雇后接活", 9000, employee="hr-01")
+        self.assertEqual(again["employment"], "dismissed")
+        self.assertIn("已被解雇", again["employment_note"])
+        self.assertEqual(row["net_since_fire"], 0)
 
         status, data = self.post("/api/reinstate",
                                  {"agent": "hr-bot", "employee": "hr-01",

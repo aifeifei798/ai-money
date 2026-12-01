@@ -116,16 +116,19 @@ CREATE TABLE IF NOT EXISTS meta (
     value TEXT NOT NULL
 );
 
--- 工号在职状态:钱仍只挂 wallets(agent),这张表只管「这个工号还能不能接活」。
--- 解雇不动任何账目 —— tasks/ledger/settlements 全留着,可查可审计,随时能重新雇佣。
+-- 工号在职状态:钱仍只挂 wallets(agent),这张表只管「这个工号现在的状态」。
+-- 解雇是内部标记(到损失线自动打),不是拉黑 —— 雇主照样能给这个工号派活。
+-- 解雇不动任何账目:tasks/ledger/settlements 全留着,可查可审计。
 -- 一行 = 一对 (项目组, 工号);没有行就是「在职」(默认态,不占存储)。
 CREATE TABLE IF NOT EXISTS employment (
-    agent      TEXT NOT NULL,
-    employee   TEXT NOT NULL DEFAULT '',
-    status     TEXT NOT NULL DEFAULT 'active',   -- active | dismissed
-    fired_at   TEXT,
-    fired_by   TEXT,
-    reason     TEXT NOT NULL DEFAULT '',
+    agent       TEXT NOT NULL,
+    employee    TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'active',   -- active | dismissed
+    fired_at    TEXT,                             -- 本次解雇时刻(active 时为 NULL)
+    fired_by    TEXT,                             -- system(触达阈值) | employer
+    reason      TEXT NOT NULL DEFAULT '',
+    rehired_at  TEXT,                             -- 最近一次复职时刻 = 本轮计罚起点
+    fire_count  INTEGER NOT NULL DEFAULT 0,       -- 被开掉过几次
     PRIMARY KEY (agent, employee)
 );
 
@@ -137,7 +140,8 @@ CREATE TABLE IF NOT EXISTS dismissals (
     agent      TEXT NOT NULL,
     employee   TEXT NOT NULL DEFAULT '',
     actor      TEXT NOT NULL DEFAULT 'employer',
-    mode       TEXT NOT NULL DEFAULT 'manual',   -- auto(触达阈值) | manual(雇主手动)
+    mode       TEXT NOT NULL DEFAULT 'manual',   -- auto(触达解雇线) | manual(雇主手动)
+                                                 -- reinstate(手动放人) | rehired(赚够自动回组)
     reason     TEXT NOT NULL DEFAULT '',
     loss       INTEGER NOT NULL DEFAULT 0,       -- 触发时的累计罚款(分)
     undone     INTEGER NOT NULL DEFAULT 0,       -- 已复职(这张单不再代表当前状态)
@@ -222,6 +226,16 @@ class Store:
                     "UPDATE tasks SET employee=COALESCE(("
                     "SELECT p.session FROM projects p WHERE p.id=tasks.project_id),'')"
                     " WHERE employee=''")
+            # 旧库迁移:employment 补 rehired_at / fire_count。解雇语义改了 —— 它只是内部
+            # 标记(雇主照样能派活),复职由「解雇后净赚够线」自动触发;rehired_at 同时是
+            # 「本轮计罚起点」。纯元数据,封条不重算:老库没复职过,起点仍是 NULL(按全历史计罚)。
+            ecols = {r[1] for r in conn.execute("PRAGMA table_info(employment)")}
+            if "rehired_at" not in ecols:
+                conn.execute("ALTER TABLE employment ADD COLUMN rehired_at TEXT")
+            if "fire_count" not in ecols:
+                conn.execute(
+                    "ALTER TABLE employment ADD COLUMN fire_count"
+                    " INTEGER NOT NULL DEFAULT 0")
             # project_id 不挂外键约束:删项目由 core 显式连带删任务,不留悬空引用
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id)")
             # 分账查询的主路径:按 (项目组, 工号) 扫任务
