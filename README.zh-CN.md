@@ -383,7 +383,7 @@ aimoney/
   mcp_server.py 零依赖 MCP stdio server(AI 工具,无资金操作)
   webui.py      雇主记账台(stdlib http.server + 内嵌前端)
   www/          记账台前端(design-forge signal 配方)
-tests/          unittest:核心 / 工资条 / 封条 / 密钥 / MCP 冒烟 / Web 冒烟
+tests/          unittest:核心 / 工资条 / 封条 / 密钥 / MCP 冒烟 / Web 冒烟 / 压测护栏
 tools/stress.py 并发压测(纯标准库):N 个 agent 同时打账本
 serve.sh        安装 + 服务管理 + 一键接入(agents)
 bin/aimoney     命令行入口(等价 python3 -m aimoney)

@@ -293,8 +293,9 @@ aimoney/
   mcp_http.py   Streamable HTTP MCP transport (Bearer-authenticated, remote agents)
   webui.py      employer accounts desk (stdlib http.server + embedded frontend)
   www/          desk frontend, bilingual EN/中文, light+dark themes
-tests/          unittest: core / pay stub / seal / keys / MCP stdio+http / web desk
+tests/          unittest: core / pay stub / seal / keys / MCP stdio+http / web desk / stress guard
 tools/stress.py concurrency harness (stdlib only): hammer the ledger with N agents
+tools/seal_bench.py ledger-seal micro-benchmark (settle / edit / verify at N rows)
 Dockerfile      multi-arch image (built by GitHub Actions → ghcr.io)
 docker-compose.yml  web + mcp pair sharing ./data
 serve.sh        install + service management + one-command agent wiring

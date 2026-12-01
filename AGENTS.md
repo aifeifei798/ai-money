@@ -50,8 +50,9 @@ Dockerfile / docker-compose.yml / .github/workflows/docker.yml
 ## 常用命令
 
 ```bash
-python3 -m unittest discover -s tests   # 220 个测试,改动后必须全绿
+python3 -m unittest discover -s tests   # 229 个测试,改动后必须全绿
 python3 tools/stress.py --mode direct --agents 100 --ops 20 --writers 8 --fill 100000   # 并发压测
+python3 tools/seal_bench.py --sizes 1000,10000,100000   # 封条热路径微基准(settle/edit/verify)
 ./serve.sh start|stop|restart|status|logs   # 服务管理(本机),默认端口 17788
 ./serve.sh agents                       # 把 MCP 注册进 ZCode/OpenCode + systemd 服务
 python3 -m aimoney mcp-serve --port 17790 --token <T>   # Streamable HTTP 版 MCP
