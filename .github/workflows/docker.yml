@@ -38,6 +38,9 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', github.default_branch) }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+          # 镜像元数据里带上许可:ghcr 页面与 `docker inspect` 都能看到
+          labels: |
+            org.opencontainers.image.licenses=Apache-2.0
 
       - uses: docker/build-push-action@v6
         with:

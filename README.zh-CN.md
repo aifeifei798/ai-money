@@ -1,6 +1,6 @@
 # aimoney — AI Agent 钱包与计件工资系统
 
-**[English](README.md)** | 中文
+**[English](README.md)** | 中文 · [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 
 给 AI 配一个钱包:**干活即任务,对话即核算,记账式发钱**。
@@ -380,3 +380,12 @@ bin/aimoney     命令行入口(等价 python3 -m aimoney)
 ```
 
 跑测试:`python3 -m unittest discover -s tests`
+
+## 许可
+
+Apache License 2.0 —— 全文见 [LICENSE](LICENSE),版权 © 2026 aifeifei798。
+
+没有什么需要额外致谢的:本项目**零第三方依赖**(Python 3.10+ 标准库;记账台
+前端是裸 DOM + CSS,无构建步骤),所以没有 `NOTICE` 文件,也没有拷贝进来的第三方
+代码或素材。界面沿用 [design-forge](https://github.com/aifeifei798/design-forge)
+的视觉规范,但其中任何代码与资源都没有被复制进本仓库。

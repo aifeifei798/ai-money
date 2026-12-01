@@ -1,6 +1,6 @@
 # aimoney — Wallet & Piece-Rate Payroll for AI Agents
 
-**English** | [中文](README.zh-CN.md)
+**English** | [中文](README.zh-CN.md) · [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 Give your AI agent a wallet: it registers a task account for the work it does, you record a ledger entry per conversation — **do well and it's + wages, mess up and it's − fines** — and the balance can go into debt. The agent sees its balance, streak, level and an earnings board through MCP tools, and receives a pay stub for every entry. That's the whole incentive loop.
 
@@ -297,3 +297,13 @@ bin/aimoney     CLI entry (same as python3 -m aimoney)
 ```
 
 Run tests: `python3 -m unittest discover -s tests`
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE). Copyright © 2026 aifeifei798.
+
+There is nothing to attribute: the project ships **zero third-party
+dependencies** (Python 3.10+ stdlib only, and the desk frontend is plain DOM +
+CSS with no build step), so no `NOTICE` file and no vendored code or assets.
+The UI follows the [design-forge](https://github.com/aifeifei798/design-forge)
+visual conventions, but nothing from it is copied into this repository.
