@@ -48,7 +48,8 @@
 
 <div class="wrap shell">
 
-  <!-- ============ 左栏两级:项目组(agent)=钱包/总账,下面挂它名下的工号分账 ============ -->
+  <!-- ============ 左栏:项目组(agent)=钱包/总账。工号与项目不在左栏铺开,
+       它们在账户页的两个标签页里分页,左栏行数 = 项目组数,不随工号数膨胀 ============ -->
   <nav class="rail" id="rail" aria-labelledby="railTitle">
     <div class="rail-head">
       <h2 id="railTitle" class="rail-title" data-i18n="railTitle">AI teams</h2>
@@ -96,29 +97,42 @@
       </section>
     </div>
 
-    <!-- 单个项目组(agent 钱包 = 总账):员工分账 + 它名下的项目列表 -->
+    <!-- 单个项目组(agent 钱包 = 总账):工号分账与项目各占一个标签页,都分页 -->
     <div id="scopeAcct" hidden>
-      <!-- 工号视图的摘要卡与回程路(点左栏工号才出现;账户视图留空) -->
+      <!-- 工号视图的摘要卡与回程路(点进工号才出现;账户视图留空) -->
       <div id="empHead"></div>
 
-      <!-- 员工分账:工号只是派生的分账口径,钱仍挂在项目组钱包上 -->
-      <section class="section" id="acctEmpSec" hidden aria-labelledby="acctEmpTitle">
-        <div class="section-head">
-          <h2 id="acctEmpTitle" data-i18n="acctEmps">Employees under this team</h2>
-          <span class="count" id="acctEmpCount"></span>
+      <!-- 账户视图:两个标签页。工号只是派生的分账口径,钱仍挂在项目组钱包上 -->
+      <div id="acctLists" hidden>
+        <div class="tabs" id="acctTabs" role="tablist" data-i18n-aria="tabListAria"
+             aria-label="Employee splits and projects under this team">
+          <button class="tab" id="tabEmployees" type="button" role="tab" data-tab="employees"
+                  aria-controls="acctEmpSec" aria-selected="true">
+            <span class="tab-label" data-i18n="tabEmployees">Employees</span>
+            <span class="tab-count" id="tabEmpCount"></span>
+          </button>
+          <button class="tab" id="tabProjects" type="button" role="tab" data-tab="projects"
+                  aria-controls="acctProjectsSec" aria-selected="false" tabindex="-1">
+            <span class="tab-label" data-i18n="tabProjects">Projects</span>
+            <span class="tab-count" id="tabProjCount"></span>
+          </button>
         </div>
-        <div id="acctEmpRows" class="rows rows-panel" aria-live="polite"></div>
-      </section>
 
-      <section class="section" id="acctProjectsSec" aria-labelledby="acctProjectsTitle">
-        <div class="section-head">
-          <h2 id="acctProjectsTitle" data-i18n="acctProjects">Projects under this account</h2>
-          <span class="count" id="acctProjectCount"></span>
+        <!-- 面板的标题由对应的标签页按钮承担(aria-labelledby),不再另起 h2 -->
+        <div class="tabpanel" id="acctEmpSec" role="tabpanel" tabindex="0"
+             aria-labelledby="tabEmployees" hidden>
+          <div id="acctEmpRows" class="rows rows-panel" aria-live="polite"></div>
+          <div class="pager" id="empPager" hidden></div>
         </div>
-        <div id="acctProjectRows" class="rows acct-projects" aria-live="polite"></div>
-      </section>
 
-      <!-- 兜底:任务指向的项目行不存在(老库没迁移完 / 手工改过库)时列在这里 -->
+        <div class="tabpanel" id="acctProjectsSec" role="tabpanel" tabindex="0"
+             aria-labelledby="tabProjects" hidden>
+          <div id="acctProjectRows" class="rows acct-projects" aria-live="polite"></div>
+          <div class="pager" id="projPager" hidden></div>
+        </div>
+      </div>
+
+      <!-- 兜底:任务没有 project_id(老库没迁移完 / 手工改过库)时列在这里,与标签页无关 -->
       <section class="section" id="acctStrayHead" hidden aria-labelledby="unfiledTitle">
         <div class="section-head">
           <h2 id="unfiledTitle" data-i18n="unfiledHead">Tasks with no project</h2>
@@ -254,6 +268,14 @@
       <button id="clearRules" class="btn btn-ghost btn-compact" type="button" data-i18n="rulesClear">Clear rules</button>
       <span class="count" id="rulesState" role="status"></span>
     </div>
+
+    <hr>
+    <!-- 自动解雇线:阈值只能由服务端环境变量改,这里只读展示给雇主看 -->
+    <h3 class="dlg-sub" id="fireTitle" data-i18n="fireTitle">Auto-dismiss policy</h3>
+    <p class="dlg-hint" id="firePolicy" aria-describedby="fireHint"></p>
+    <p class="hint" id="fireHint" data-i18n="fireHint">
+      Set on the server with AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS (0 turns that rule off). Dismissing keeps the ledger and pay stubs — it only stops that number from taking new work.
+    </p>
 
     <hr>
     <h3 class="dlg-sub" data-i18n="appearanceTitle">Appearance</h3>

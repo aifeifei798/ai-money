@@ -344,10 +344,10 @@ a {
 
 .rail-empty { margin: var(--space-2); border-style: dashed; }
 
-/* ---------- 左栏两级:项目组行 + 工号分账行 ---------- */
-/* 项目组行就是 .rail-row 本身,工号行挂在它下面的分组里:缩进 + 发丝线做层级,
-   不套卡片(数据本身嵌套,不是装饰性分层)。没工号的组只有项目组行,看起来和普通账户一样。 */
-.rail-group { display: flex; flex-direction: column; gap: var(--space-1); }
+/* ---------- 左栏:只有项目组行 ---------- */
+/* 工号不再铺在左栏:一个项目组有几千个工号时,左栏会长到几千行,滚动条本身
+   就是信息量为零的噪音。它们进账户页的「工号分账」标签页里分页。 */
+.rail-group { display: flex; flex-direction: column; }
 
 /* 当前范围所属的项目组:一层浅底。真正选中的行另有 accent 边框,两者能区分开 */
 .rail-group[data-active="true"] > .rail-team {
@@ -355,44 +355,20 @@ a {
   border-color: var(--hairline);
 }
 
-/* 层级导引用中性发丝线,不是彩色强调条 */
-.rail-emps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--hairline);
-}
-
-/* 工号行比项目组行矮一档、字号小一档:它是明细,不是主角 */
-.rail-emp {
-  min-height: 34px;
-  padding: var(--space-2) var(--space-3);
-}
-/* 一行放不下就换行 —— 左栏只有 264px,长 session 工号会把「信誉/连击」挤掉,
-   而这三项正是雇主决定下一单给谁的依据,不能为了省一行牺牲掉。 */
-.rail-emp-main {
+/* 项目组行:组名 + 一行计数,右侧余额。计数行压一档字号 —— 它是明细,不是主角。 */
+.rail-team-main {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
-.rail-emp-id {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rail-emp-meta {
+.rail-team-sub {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   min-width: 0;
   color: var(--faint);
   line-height: 1.35;
 }
-.rail-emp .rail-net { font-size: var(--text-sm); }
 
 /* ---- 右栏 ---- */
 
@@ -498,6 +474,145 @@ a {
   font-weight: 600;
   letter-spacing: var(--tracking-display);
 }
+
+/* 工号行:完整工号 + 徽标同一行放不下的时候,徽标换到第二行 —— 工号不能被挤没。 */
+.emp-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* 工号摘要卡下面的人事按钮:只放解雇/复职,别和「返回」混在一起 */
+.emp-ops { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+
+/* 解雇流水:中性面板,发丝线分行,不是卡片 */
+.dismissal-log {
+  margin-top: var(--space-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--paper-alt);
+  padding: var(--space-3) var(--space-4);
+}
+
+.dismissal-log h3 {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-caption);
+  text-transform: uppercase;
+  color: var(--faint);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.dismissal-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dismissal-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.dismissal-item:last-child { border-bottom: 0; }
+
+.dismissal-what {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.dismissal-reason { font-size: var(--text-sm); }
+
+/* ---- 标签页:工号分账 / 项目 ---- */
+/* 下划线式 tab(不是 pill):选中态靠 2px accent 下划线 + --ink,未选中用 --muted。
+   对比度都在 4.5:1 以上 —— 选中态不靠颜色 wash,跟左栏同一条语言。 */
+.tabs {
+  display: flex;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: var(--space-4);
+}
+
+.tab {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: color var(--duration-forge) var(--ease-forge),
+              border-color var(--duration-forge) var(--ease-forge);
+}
+
+.tab:hover { color: var(--ink); }
+
+.tab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.tab-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 翻页控件:只放上下页按钮 + 页码。总数在标签上,这里不重复一遍。 */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-top: var(--space-3);
+}
+
+.pager-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.pager-nav { display: flex; gap: var(--space-2); }
+
+/* 面板与翻页条之间留一层间距;面板本身已经挂过 rows-panel/acct-projects,这里只管间距 */
+.tabpanel { display: flex; flex-direction: column; gap: var(--space-3); }
+
+/* 已解雇的行灰一档:徽标已经说明状态了,别再用 hover 变色误导成「可操作」。
+   灰一档不能压文字对比度 —— 用 opacity 会连 token 一起淡掉,所以只改不透明度到 0.85,
+   并且底色不变,文字仍走 --ink。 */
+.emp-row[data-dismissed="true"] { opacity: 0.85; }
+
+/* 在职状态徽标:已解雇用 danger,在岗不画徽标(默认态不值得占位) */
+.badge {
+  display: inline-block;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.badge-fired { color: var(--danger); border-color: var(--danger); }
 
 /* AI 钱包按账户分卡片已删掉:左 rail 已经按账户列了,右栏不再重复一遍。 */
 

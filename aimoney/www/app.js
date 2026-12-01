@@ -76,7 +76,6 @@ const I18N = {
     confirmDeleteEntry: "Delete entry #{id} ({amt})? Balance and pay stub are rolled back together.",
     confirmDeleteTask: "Delete task #{id} “{title}”? Entries and pay stubs are cleared, balance rolled back by {amt}.",
     confirmDeleteProject: "Delete this whole project? Its {n} tasks, their entries and pay stubs are all cleared, balance rolled back by {amt}. This cannot be undone.",
-    openFailed: "Failed to open: {msg}",
     loadFailed: "Failed to load the books: {msg}",
     saving: "saving…",
     fatalError: "Something went wrong: {msg}",
@@ -117,6 +116,9 @@ const I18N = {
     railEmpty: "No AI teams yet.",
     railEmptyDo: "A team appears when an agent calls start_work.",
     openTeamAria: "Open team {agent} — {n} projects, {e} employees, net {net}",
+    railTeamEmps: "{n} numbers",
+    railTeamProjects: "{n} projects",
+    railTeamDismissed: "{n} dismissed",
     openEmpAria: "Open employee {emp} under {agent} — {n} tasks, net {net}",
     employeeLabel: "employee",
     unnumbered: "unnumbered",
@@ -133,7 +135,7 @@ const I18N = {
     scopeAllTitle: "All teams",
     scopeAllLede: "Everything across teams: income and fines from every team wallet, plus the newest ledger entries.",
     scopeAcctKicker: "Team wallet",
-    scopeAcctLede: "One team's wallet: income, fines and net come from the team account itself, since money only ever sits there. Below are its employee splits, then its projects (one session's work) — open a task to record against it.",
+    scopeAcctLede: "One team's wallet: income, fines and net come from the team account itself, since money only ever sits there. Its employee splits and projects are tabbed below and paginated — open a number for the split and the dismissal log, open a task to record against it.",
     scopeProjectKicker: "{agent} · project",
     scopeProjectLede: "One session's work: income, fines and net come from the tasks inside it. Open a task to record against it.",
     scopeTaskKicker: "{agent} · task",
@@ -144,11 +146,7 @@ const I18N = {
     splitNoteAcct: "Income = what this wallet has earned · Fines = earnings − current balance · Net = balance",
     splitNoteProject: "Split across {n} entries in this project · income = positive, fines = negative · net = income − fines",
     splitNoteOne: "Split across {n} entries · income = positive, fines = negative · net = income − fines",
-    acctProjects: "Projects under this account",
-    acctProjectCount: "{n} projects",
-    acctNoProjects: "Nothing under this account yet.",
-    acctEmps: "Employees under this team",
-    acctEmpCount: "{n} employees",
+    acctNoProjects: "No projects under this team yet.",
     acctNoEmps: "Nothing filed under an employee number yet.",
     empTasks: "Tasks for this employee",
     empTaskCount: "{n} tasks",
@@ -172,6 +170,49 @@ const I18N = {
     sessionLabel: "session",
     tasksInLabel: "{n} tasks",
     entriesInLabel: "{n} entries",
+
+    // 账户页的两个标签页 + 分页 + 解雇/复职
+    tabListAria: "Employee splits and projects under this team",
+    tabEmployees: "Employees",
+    tabProjects: "Projects",
+    tabEmpCount: "{n} numbers",
+    tabProjCount: "{n} projects",
+    pagerPrev: "Previous page",
+    pagerNext: "Next page",
+    pagerPage: "page {p}/{n}",
+    pagerTotal: "{n} total",
+    pagerTotalFired: "{n} total, {f} dismissed",
+    empDismissedBadge: "dismissed",
+    fireBtn: "Dismiss this employee",
+    reinstateBtn: "Reinstate this employee",
+    /* 「未编号」不是一个真工号,它是没声明工号的散活集合 —— 服务端拒绝解雇它 */
+    fireNeedsNumber: "The unnumbered bucket can't be dismissed: it holds everyone who didn't declare a number.",
+    confirmFire: "Dismiss {emp}? Its entries, pay stubs and balance stay intact — it just can't register new work. This is reversible.",
+    confirmReinstate: "Reinstate {emp}? It can register work again. No money changes.",
+    firedToast: "{emp} dismissed — no new work can be booked under this number.",
+    reinstatedToast: "{emp} reinstated — it can take work again.",
+    firedMeta: "dismissed {when}",
+    firedReason: "reason: {why}",
+    dismissalTitle: "Dismissal log",
+    dismissalCount: "{n} events",
+    dismissalEmpty: "No dismissals on record for this employee.",
+    dismissalLine: "{mode} · {actor} · {when}",
+    dismissalModeAuto: "auto",
+    dismissalModeManual: "manual",
+    dismissalModeReinstate: "reinstate",
+    dismissalUndone: "revoked",
+    dismissalLoss: "loss {amt}",
+    fireTitle: "Auto-dismiss policy",
+    firePolicyPending: "Server thresholds not loaded yet.",
+    fireRuleTotal: "cumulative fines reach {amt}",
+    fireRuleSingle: "a single settlement nets {amt} or worse",
+    firePolicyJoin: " · ",
+    firePolicyOff: "Auto-dismiss is off: no settlement will drop a number on its own.",
+    firePolicyPrefix: "A number is dropped automatically once ",
+    firePolicySuffix: ".",
+    fireHint: "Set on the server with AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS (0 turns that rule off). Dismissing keeps the ledger and pay stubs — it only stops that number from taking new work.",
+    askReason: "Optional: why? It goes in the dismissal log and in the pay stub.",
+    missingNumber: "Can't dismiss the unnumbered bucket.",
 
     // AI self-report (finish_work) + structured reason tags + house rules
     reportTitle: "AI self-report",
@@ -269,7 +310,6 @@ const I18N = {
     confirmDeleteEntry: "删除流水 #{id}({amt})?余额与工资条同步撤回。",
     confirmDeleteTask: "删除任务 #{id}「{title}」?流水、工资条一并清掉,余额同步扣回 {amt}。",
     confirmDeleteProject: "删除整个项目?它名下 {n} 个任务、所有流水和工资条都会一起清掉,余额同步扣回 {amt},不可撤销。",
-    openFailed: "打开失败:{msg}",
     loadFailed: "读取账本失败:{msg}",
     saving: "保存中…",
     fatalError: "出错了:{msg}",
@@ -310,6 +350,9 @@ const I18N = {
     railEmpty: "还没有 AI 项目组。",
     railEmptyDo: "AI 调 start_work 开工时就会创建项目组钱包。",
     openTeamAria: "打开项目组 {agent} 的账 — {n} 个项目,{e} 个工号,净额 {net}",
+    railTeamEmps: "{n} 个工号",
+    railTeamProjects: "{n} 个项目",
+    railTeamDismissed: "{n} 个已解雇",
     openEmpAria: "打开 {agent} 的工号 {emp} — {n} 个任务,分账净额 {net}",
     employeeLabel: "工号",
     unnumbered: "未编号",
@@ -337,11 +380,7 @@ const I18N = {
     splitNoteAcct: "入账 = 这个钱包累计赚到的钱 · 罚款 = 累计入账 − 当前余额 · 净额 = 钱包余额",
     splitNoteProject: "按该项目 {n} 笔流水拆分 · 入账为正、罚款为负 · 净额 = 入账 − 罚款",
     splitNoteOne: "按 {n} 笔流水拆分 · 入账为正、罚款为负 · 净额 = 入账 − 罚款",
-    acctProjects: "该账户名下的项目",
-    acctProjectCount: "{n} 个项目",
-    acctNoProjects: "这个账户名下还没有项目。",
-    acctEmps: "该项目组下的工号",
-    acctEmpCount: "{n} 个工号",
+    acctNoProjects: "这个项目组名下还没有项目。",
     acctNoEmps: "还没有按工号归类的活。",
     empTasks: "这个工号名下的活",
     empTaskCount: "{n} 个任务",
@@ -365,6 +404,49 @@ const I18N = {
     sessionLabel: "会话",
     tasksInLabel: "{n} 个任务",
     entriesInLabel: "{n} 笔流水",
+
+    // 账户页的两个标签页 + 分页 + 解雇/复职
+    tabListAria: "该项目组下的工号分账与项目",
+    tabEmployees: "工号分账",
+    tabProjects: "项目",
+    tabEmpCount: "{n} 个工号",
+    tabProjCount: "{n} 个项目",
+    pagerPrev: "上一页",
+    pagerNext: "下一页",
+    pagerPage: "第 {p}/{n} 页",
+    pagerTotal: "共 {n} 个",
+    pagerTotalFired: "共 {n} 个,其中 {f} 个已解雇",
+    empDismissedBadge: "已解雇",
+    fireBtn: "解雇这个工号",
+    reinstateBtn: "给这个工号复职",
+    /* 「未编号」不是一个真工号,它是没声明工号的散活集合 —— 服务端拒绝解雇它 */
+    fireNeedsNumber: "「未编号」桶不能解雇:里面是没有声明工号的所有散活。",
+    confirmFire: "解雇「{emp}」?流水、工资条、余额原样保留,只是这个工号不能再登记新活。操作可撤销。",
+    confirmReinstate: "给「{emp}」复职?它可以重新登记新活,钱一分不动。",
+    firedToast: "已解雇「{emp}」—— 这个工号不能再登记新活。",
+    reinstatedToast: "已给「{emp}」复职 —— 它可以重新接活。",
+    firedMeta: "解雇于 {when}",
+    firedReason: "原因:{why}",
+    dismissalTitle: "解雇记录",
+    dismissalCount: "{n} 条",
+    dismissalEmpty: "这个工号没有解雇记录。",
+    dismissalLine: "{mode} · {actor} · {when}",
+    dismissalModeAuto: "自动",
+    dismissalModeManual: "手动",
+    dismissalModeReinstate: "复职",
+    dismissalUndone: "已撤销",
+    dismissalLoss: "亏损 {amt}",
+    fireTitle: "自动解雇线",
+    firePolicyPending: "还没取到服务端阈值。",
+    fireRuleTotal: "累计罚款到 {amt}",
+    fireRuleSingle: "单笔核算亏到 {amt} 及以下",
+    firePolicyJoin: "、",
+    firePolicyOff: "自动解雇已关闭:再大的亏损也不会自动除名。",
+    firePolicyPrefix: "某个工号一旦",
+    firePolicySuffix: ",就会被自动解雇。",
+    fireHint: "阈值在服务端用 AIMONEY_FIRE_TOTAL_FINES / AIMONEY_FIRE_SINGLE_LOSS 设(0 = 关掉这条)。解雇不动流水与工资条,只是禁止该工号再登记新活。",
+    askReason: "可选:为什么?会写进解雇记录和工资条。",
+    missingNumber: "「未编号」桶不能解雇。",
 
     // AI 交活自述(finish_work) + 结构化扣分标签 + 验收标准
     reportTitle: "AI 交活自述",
@@ -437,6 +519,7 @@ function applyLang() {
   });
   syncIconButtons();
   syncRules();   /* 字数/未写提示也要跟着语言走 */
+  syncFirePolicy();   /* 自动解雇线是服务端配置,换语言/换数据都要重取 */
 }
 
 /* 顶栏的两个图标按钮不带文字:说明全靠 aria + tooltip,换语言/换主题都要跟着刷新 */
@@ -567,12 +650,21 @@ function buildEntryTagPicker() {
 const SCOPE_KEY = "aimoney_scope";   /* 记住当前核算范围 */
 let state = null;                 /* /api/state 的原始负载 */
 let scope = localStorage.getItem(SCOPE_KEY) || "all";
-let detail = null;                /* 选中项目账户的 /api/project/<id> 负载 */
+let detail = null;                /* 选中任务账户的 /api/task/<id> 负载 */
 let editingEntry = null;
 let railSig = "";
 let timer = null;
 let entryTags = new Set();        /* 记账表单里选中的扣分/表扬标签 */
 let editingTags = new Set();      /* 内联编辑那行选中的标签(不传则服务端保留原值) */
+
+/* 账户页的两个标签页与分页。工号/项目都不再全量返回:左栏只有项目组行,
+   这两个列表按 query 分页,页码存在内存里(轮询时带上,翻页才换)。 */
+const TAB_KEY = "aimoney_acct_tab";
+let acctTab = localStorage.getItem(TAB_KEY) === "projects" ? "projects" : "employees";
+let empPage = 1;
+let projPage = 1;
+let empDetail = null;             /* 当前工号的 /api/employee 负载(可能不在当前页里) */
+let projDetail = null;            /* 当前项目的 /api/project/<id> 负载(同上) */
 
 /* 五档核算范围,scope 一律是字符串:all / acct:<agent> / emp:<agent>!<employee>
    / project:<id> / task:<id>。
@@ -634,19 +726,29 @@ function taskList() {
 function walletList() {
   return (state && state.wallets) || [];
 }
+/* 左栏的唯一单位 = 项目组行(core.team_summary 一次聚合出所有组,行数 = 项目组数)。
+   服务端按「该组最后一次活动」降序排好,前端不再重排 —— 轮询时顺序稳定。 */
+function teamList() {
+  return (state && state.teams) || [];
+}
+/* 当前标签页的切片(按 query 分页)。总数与页数在 state.employee_total / pages 上。 */
 function projectList() {
   return (state && state.projects) || [];
 }
-/* 员工分账行:{agent, employee, net, earned, fines, goods, bads, entries,
-   tasks, good_rate(0..1 或 null), reputation(0.2..1), streak, team_fresh}。
-   由 core.employee_groups() 派生 —— 钱本身只在 wallets 上,这里只是口径。 */
+/* 工号分账行:{agent, employee, net, earned, fines, goods, bads, entries, tasks,
+   good_rate(0..1 或 null), reputation(0.2..1), streak, team_fresh, status}。
+   由 core.employee_accounts() 派生 —— 钱本身只在 wallets 上,这里只是口径。 */
 function employeeList() {
   return (state && state.employees) || [];
 }
+/* 找某个工号的分账行:先查当前页,再退到 /api/employee 单独拉回来的那一份 ——
+   分页之后工号大概率不在当前页上,而工号视图(与流水里的工号标注)都得能读到它。 */
 function findEmployeeGroup(agent, employee) {
-  return employeeList().find((x) => x.agent === agent && x.employee === (employee || "")) || null;
+  const emp = employee || "";
+  if (empDetail && empDetail.agent === agent && (empDetail.employee || "") === emp) return empDetail;
+  return employeeList().find((x) => x.agent === agent && (x.employee || "") === emp) || null;
 }
-/* 工号行有没有东西可看:分账组在不在,或者有没有任务挂着这个工号。
+/* 工号还有没有东西可看:分账行在不在(当前页或单独拉过的),或者有没有任务挂着它。
    都没有就退回「全部」,别让右栏出现一片空白。 */
 function employeeAlive(agent, employee) {
   if (findEmployeeGroup(agent, employee)) return true;
@@ -679,8 +781,13 @@ function goodRateText(r) {
 function findTask(id) {
   return taskList().find((x) => String(x.id) === String(id)) || null;
 }
+/* 项目行的来源有两处:/api/state 当前页的切片,以及进项目视图时单独拉回来的
+   /api/project/<id>(分页后它多半不在当前页上 —— 书签与流水里的跳转都靠这条兜底)。 */
 function findProject(id) {
-  return projectList().find((x) => String(x.id) === String(id)) || null;
+  const hit = projectList().find((x) => String(x.id) === String(id));
+  if (hit) return hit;
+  if (projDetail && String(projDetail.project.id) === String(id)) return projDetail.project;
+  return null;
 }
 /* 项目显示名:有名字用名字;没起名但归过组叫「未命名项目」;
    没 session 的桶叫「未归组」(它是该 agent 的散活集合,不是项目)。 */
@@ -689,60 +796,69 @@ function projectDisplayName(p) {
   return p && p.session ? t("untitledProject") : t("unfiledProject");
 }
 function tasksOfProject(projectId) {
-  return taskList().filter((x) => String(x.project_id) === String(projectId));
+  const fromState = taskList().filter((x) => String(x.project_id) === String(projectId));
+  if (fromState.length) return fromState;
+  if (projDetail && String(projDetail.project.id) === String(projectId)) return projDetail.tasks || [];
+  return [];
 }
 
-/* 左栏的唯一单位 = 项目组(agent)。钱包行是权威(余额与累计入账都在它身上),
-   项目按 agent 挂进账户,工号分账从 /api/state 的 employees 挂进来;
-   只有任务没有钱包行的 agent 也兜底建一条账户。 */
+/* 项目组行 + 它当前页的工号/项目。工号与项目都是分页切片(stray 例外:
+   未归组看的是 task.project_id 是否为空,跟分页无关)。 */
 function accountList() {
   const accounts = new Map();
   const acct = (agent) => {
     let a = accounts.get(agent);
     if (!a) {
-      a = { agent, net: 0, hasWallet: false, projects: [], employees: [], last: "" };
+      a = { agent, net: 0, hasWallet: false, projects: [], employees: [], last: "",
+            employeeTotal: 0, projectTotal: 0, dismissed: 0, stray: [] };
       accounts.set(agent, a);
     }
     return a;
   };
+  for (const team of teamList()) {
+    const a = acct(team.agent);
+    a.net = team.balance || 0;
+    a.hasWallet = !!team.has_wallet;
+    a.employeeTotal = team.employees || 0;
+    a.projectTotal = team.projects || 0;
+    a.dismissed = team.dismissed || 0;
+    a.last = team.last_activity || "";
+  }
+  /* 钱包行补职级/连击(左栏不显示,但工号视图与摘要要用) */
   for (const w of walletList()) {
     const a = acct(w.agent);
     a.net = w.balance || 0;
     a.hasWallet = true;
+    a.level = w.level;
+    a.levelIndex = w.level_index;
+    a.streak = w.streak;
   }
-  const known = new Set();
+  /* 当前页的项目挂进项目组行:账户视图只画这一页(服务端已按 updated_at 倒序) */
   for (const p of projectList()) {
     if (!p.agent) continue;
-    known.add(String(p.id));
-    acct(p.agent).projects.push(p);
+    const a = acct(p.agent);
+    a.projects.push(p);
+    const stamp = String(p.updated_at || p.created_at || "");
+    if (stamp > a.last) a.last = stamp;
   }
-  /* 工号分账挂进项目组行下。employee_groups() 已按净额降序排好,
-     按 agent 分组后组内的相对顺序不变,不用再排一次。 */
   for (const e of employeeList()) {
     if (!e.agent) continue;
     acct(e.agent).employees.push(e);
   }
-  /* 兜底:任务指向的项目行不存在(老库没跑迁移 / 手工改库)时,
-     按 agent 记进 stray,账户视图里另起一段列出,不让任务凭空消失 */
+  /* 兜底段:没挂到任何项目(project_id 为空)的活 —— 老库没跑迁移或手工改过库时会出现。
+     按「project_id 空」判定,不按「项目行在不在当前页」判定:分页后后者会把好数据误报成未归组。 */
   const stray = new Map();
-  for (const t of taskList()) {
-    const agent = t.assignee || "";
+  for (const task of taskList()) {
+    const agent = task.assignee || "";
     if (!agent) continue;
     const a = acct(agent);
-    if (!a.hasWallet) a.net += t.net || 0;
-    if (String(t.created_at || "") > a.last) a.last = t.created_at || "";
-    if (known.has(String(t.project_id ?? ""))) continue;
+    if (!a.hasWallet) a.net += task.net || 0;
+    if (String(task.created_at || "") > a.last) a.last = task.created_at || "";
+    if (task.project_id) continue;
     const g = stray.get(agent);
-    if (g) g.push(t); else stray.set(agent, [t]);
+    if (g) g.push(task); else stray.set(agent, [task]);
   }
-  for (const a of accounts.values()) {
-    a.projects.sort((x, y) => String(y.updated_at || y.created_at || "").localeCompare(String(x.updated_at || x.created_at || "")) || String(y.id).localeCompare(String(x.id)));
-    for (const p of a.projects) {
-      const stamp = String(p.updated_at || p.created_at || "");
-      if (stamp > a.last) a.last = stamp;
-    }
-    a.stray = stray.get(a.agent) || [];
-  }
+  for (const a of accounts.values()) a.stray = stray.get(a.agent) || [];
   /* 排序控件已删:固定按「最近有活的在前」(同一时刻按账户名),选行稳定 */
   return Array.from(accounts.values()).sort(
     (a, b) => String(b.last).localeCompare(String(a.last)) || a.agent.localeCompare(b.agent));
@@ -756,20 +872,121 @@ function projectsOf(account) {
 function strayTasksOf(account) {
   return account ? account.stray : [];
 }
-/* 左栏高亮:精确行(acct / emp)。开着某个项目/任务时高亮它所属的项目组行 ——
-   工号行不跟着亮,一个工号可能横跨好几个项目,跟着亮会让人以为它是项目级的单位。 */
-function currentRailScope() {
+
+/* ---------- 账户页的两个标签页与分页 ---------- */
+
+/* 标签页只在项目组视图里出现,所以翻页请求永远带着当前组:跨组的第一页没有意义。
+   页码只在内存里(标签选择进 localStorage):轮询带同样的参数,翻页才换 ——
+   不带的话每 8 秒就被拽回第一页,雇主正在看的行会凭空跳走。 */
+function tabAgent() {
   const kind = scopeKind(scope);
-  if (kind === "all") return "all";
-  if (kind === "acct") return acctScope(scopeAgent(scope));
-  if (kind === "emp") return scope;
-  if (kind === "project") {
-    const p = findProject(scopeProjectId(scope));
-    return p ? acctScope(p.agent) : "all";
+  if (kind === "acct") return scopeAgent(scope);
+  if (kind === "emp") return scopeEmp(scope).agent;
+  return null;
+}
+function stateQuery() {
+  const q = new URLSearchParams();
+  const agent = tabAgent();
+  if (agent) q.set("agent", agent);
+  q.set("emp_page", String(empPage));
+  q.set("proj_page", String(projPage));
+  return q.toString();
+}
+
+/* 翻页只取自己那一块(/api/employees 或 /api/projects),不重拉整份 state:
+   左栏和流水不该因为翻一页工号就重建,焦点也不该被抢走。 */
+async function goTab(kind, page) {
+  const pages = (state && state[kind === "employees" ? "employee_pages" : "project_pages"]) || 1;
+  const p = Math.min(Math.max(1, page), pages);
+  if (kind === "employees") empPage = p; else projPage = p;
+  const q = new URLSearchParams({ page: String(p) });
+  const agent = tabAgent();
+  if (agent) q.set("agent", agent);
+  try {
+    const r = await fetch("/api/" + kind + "?" + q.toString(), { headers: authHeaders() });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401) { showLocked(data.error); return; }
+    if (!r.ok || data.error) throw new Error(data.error || "HTTP " + r.status);
+    applySlice(kind, data);
+    renderAccount();
+  } catch (e) {
+    toast(t("loadFailed", { msg: e.message || String(e) }), true);
   }
-  const task = findTask(scopeTaskId(scope));
-  if (!task) return "all";
-  return task.employee ? empScope(task.assignee, task.employee) : acctScope(task.assignee);
+}
+
+/* 把翻页回来的切片写回 state 的同名槽位 —— 下游(findEmployeeGroup、totalsForScope)
+   都读 state,所以只有一个真相来源。 */
+function applySlice(kind, data) {
+  if (!state) return;
+  if (kind === "employees") {
+    state.employees = data.employees || [];
+    state.employee_page = data.page;
+    state.employee_pages = data.pages;
+    state.employee_total = data.total;
+    state.employee_dismissed = data.dismissed;
+  } else {
+    state.projects = data.projects || [];
+    state.project_page = data.page;
+    state.project_pages = data.pages;
+    state.project_total = data.total;
+  }
+}
+
+/* 标签切换 = 纯显隐:两块切片都在 /api/state 里带回来了,不用重新请求。 */
+function setTab(kind) {
+  acctTab = kind === "projects" ? "projects" : "employees";
+  localStorage.setItem(TAB_KEY, acctTab);
+  renderTabs();
+}
+
+/* aria-selected / hidden / roving tabindex 三处必须一起改,否则读屏和键盘都错位 */
+function renderTabs() {
+  const emp = $("#tabEmployees");
+  const proj = $("#tabProjects");
+  if (!emp || !proj) return;
+  const on = acctTab === "employees";
+  emp.setAttribute("aria-selected", on ? "true" : "false");
+  proj.setAttribute("aria-selected", on ? "false" : "true");
+  emp.tabIndex = on ? 0 : -1;
+  proj.tabIndex = on ? 0 : -1;
+  $("#acctEmpSec").hidden = !on;
+  $("#acctProjectsSec").hidden = on;
+  $("#tabEmpCount").textContent = t("tabEmpCount", { n: (state && state.employee_total) || 0 });
+  $("#tabProjCount").textContent = t("tabProjCount", { n: (state && state.project_total) || 0 });
+}
+
+/* 翻页条:页码 + 上下页。总数只在总数那一行出现一次,标签上的计数是同一份数。 */
+function renderPager(box, kind, page, pages, total, dismissed) {
+  if (!box) return;
+  box.innerHTML = "";
+  box.hidden = true;
+  if (!total) return;
+  const totalLine = dismissed
+    ? t("pagerTotalFired", { n: total, f: dismissed })
+    : t("pagerTotal", { n: total });
+  box.hidden = false;
+  const label = pages > 1
+    ? t("pagerPage", { p: page, n: pages }) + " · " + totalLine
+    : totalLine;
+  box.appendChild(el("span", "pager-label", label));
+  if (pages <= 1) return;
+  const nav = el("div", "pager-nav");
+  const mk = (key, p, disabled) => {
+    const b = el("button", "btn btn-compact btn-ghost", t(key));
+    b.type = "button";
+    b.disabled = disabled;
+    b.addEventListener("click", () => goTab(kind, p));
+    return b;
+  };
+  nav.appendChild(mk("pagerPrev", page - 1, page <= 1));
+  nav.appendChild(mk("pagerNext", page + 1, page >= pages));
+  box.appendChild(nav);
+}
+/* 左栏高亮:只认项目组行。工号/项目/任务视图都高亮它们所属的那一行 ——
+   左栏里已经没有工号行了,跟着工号走只会选不中任何东西。 */
+function currentRailScope() {
+  const agent = railFocusAgent();
+  return agent ? acctScope(agent) : "all";
 }
 
 /* 当前范围所属的项目组:项目组行在它名下任何视图里都该有一层浅底 */
@@ -849,10 +1066,11 @@ function totalsForScope(s) {
   return { income, fines, net, exact: !!detail };
 }
 
-/* ---------- 左栏:项目组 → 工号 ---------- */
+/* ---------- 左栏:只有项目组行 ---------- */
 
-/* 行内只放主体本身 + 净额。日期、笔数、职级一律不进左栏;工号行额外给一行
-   「好评率 / 信誉 / 连击」—— 那是雇主决定下一单该给谁的依据,不是装饰。 */
+/* 工号不再铺在左栏:一个项目组几百上千个工号时,左栏会长到几千行,滚动条本身就是
+   信息量为零的噪音。它们挪进账户页的「工号分账」标签页里分页。
+   行内 = 组名 + 一行计数(工号数 / 项目数 / 已解雇数)+ 最近活动,右侧 = 钱包余额。 */
 function railTeamRow(acct) {
   const row = el("button", "rail-row rail-team");
   row.type = "button";
@@ -861,55 +1079,32 @@ function railTeamRow(acct) {
   row.setAttribute("aria-current", on ? "true" : "false");
   row.tabIndex = on ? 0 : -1;
 
-  row.appendChild(el("span", "rail-agent", acct.agent));
+  const main = el("div", "rail-team-main");
+  main.appendChild(el("span", "rail-agent", acct.agent));
+  const bits = [t("railTeamEmps", { n: acct.employeeTotal }),
+    t("railTeamProjects", { n: acct.projectTotal })];
+  if (acct.dismissed) bits.push(t("railTeamDismissed", { n: acct.dismissed }));
+  const when = String(acct.last || "").slice(0, 10);
+  if (when) bits.push(t("lastActivity") + " " + when);
+  main.appendChild(el("span", "rail-team-sub", bits.join(" · ")));
+  row.appendChild(main);
+
   row.appendChild(el("span", "money rail-net " + moneyClass(acct.net), signedMoney(acct.net)));
   row.setAttribute("aria-label", t("openTeamAria", {
     agent: acct.agent,
-    n: acct.projects.length,
-    e: acct.employees.length,
+    n: acct.projectTotal,
+    e: acct.employeeTotal,
     net: money(acct.net),
   }));
   return row;
 }
 
-function railEmpRow(acct, e) {
-  const row = el("button", "rail-row rail-emp");
-  row.type = "button";
-  row.dataset.scope = empScope(acct.agent, e.employee);
-  const on = currentRailScope() === row.dataset.scope;
-  row.setAttribute("aria-current", on ? "true" : "false");
-  row.tabIndex = on ? 0 : -1;
-
-  const main = el("div", "rail-emp-main");
-  main.appendChild(empSpan("span", "rail-emp-id", e.employee));
-  const bits = [t("goodRateLabel") + " " + goodRateText(e)];
-  bits.push(t("reputationLabel") + " " + (e.reputation ?? 1).toFixed(2));
-  bits.push(t("streakLabel") + " " + (e.streak || 0));
-  main.appendChild(el("span", "rail-emp-meta", bits.join(" · ")));
-  row.appendChild(main);
-  row.appendChild(el("span", "money rail-net " + moneyClass(e.net || 0), signedMoney(e.net || 0)));
-  row.setAttribute("aria-label", t("openEmpAria", {
-    agent: acct.agent, emp: empLabel(e.employee), n: e.tasks || 0, net: money(e.net || 0),
-  }));
-  /* 新工号在半档价带起步 —— 悬停说明这是项目组还没账时的例外口径 */
-  if (e.team_fresh) row.title = t("teamFreshLabel");
-  return row;
-}
-
-/* 一个项目组 = 一条 listitem:项目组行 + 它名下的工号行。工号行不套卡片、不加背景,
-   靠缩进 + 发丝线分层;没工号的组只有项目组行,视觉上和普通账户一样。 */
+/* 一个项目组 = 一条 listitem:行本身是按钮,role 挂在包裹层上(button 语义不能覆盖掉)。 */
 function railGroup(acct) {
   const group = el("div", "rail-group");
   group.setAttribute("role", "listitem");
   group.dataset.active = railFocusAgent() === acct.agent ? "true" : "false";
   group.appendChild(railTeamRow(acct));
-  if (acct.employees.length) {
-    const emps = el("div", "rail-emps");
-    emps.setAttribute("role", "group");
-    emps.setAttribute("aria-label", t("acctEmps"));
-    for (const e of acct.employees) emps.appendChild(railEmpRow(acct, e));
-    group.appendChild(emps);
-  }
   return group;
 }
 
@@ -932,18 +1127,17 @@ function renderRail() {
   const accounts = accountList();
   const cur = currentRailScope();
   /* 轮询每 8s 跑一次:数据没变就整块不重建,免得打断键盘焦点。
-     工号行的净额/信誉/连击也会变,所以 sig 里必须带上它们。 */
+     带上组名/余额/工号数/项目数/已解雇数/最后活动 —— 这几项变了才值得重建。 */
   const sig = cur + "|" + accounts.map((x) =>
-    x.agent + ":" + x.net + ":" + x.projects.length + ":" +
-    x.employees.map((e) =>
-      e.employee + ":" + e.net + ":" + (e.reputation ?? 1) + ":" + (e.streak || 0) + ":" + (e.tasks || 0)
-    ).join("\x02")
+    x.agent + ":" + x.net + ":" + x.employeeTotal + ":" + x.projectTotal +
+    ":" + x.dismissed + ":" + x.last
   ).join("\x01");
   const active = document.activeElement;
   const hadFocus = active && active.closest && active.closest(".rail-row") ? active.dataset.scope : null;
 
   const totals = totalsForScope("all");
   rollMoney($("#railAllNet"), signedMoney(totals.net));
+  /* 工号总数取各组的聚合值,不是当前页的行数(左栏已经不再分页列工号了) */
   $("#railAllSub").textContent = t("railAllSub", {
     n: accounts.length,
     e: employeeList().length,
@@ -998,31 +1192,21 @@ function railKeyboard(ev) {
   if (next.dataset.scope !== "all") $("#railScroll").scrollTop = Math.max(0, next.offsetTop - $("#railScroll").clientHeight + next.offsetHeight + 12);
 }
 
+/* 切核算范围。分页状态跟着一起清:进项目组/工号视图时两个页码归 1,
+   带着旧页码进新组会停在一片空列表上。实体详情与存活判断都交给 loadState 统一做。 */
 async function setScope(next) {
   scope = normalizeScope(next);
   detail = null;
+  projDetail = null;
+  empDetail = null;
   editingEntry = null;
-  if (scopeKind(scope) === "project") {
-    if (!findProject(scopeProjectId(scope))) {
-      scope = "all";
-    }
-  } else if (scopeKind(scope) === "task") {
-    if (!findTask(scopeTaskId(scope))) {
-      scope = "all";
-    } else {
-      try { await loadDetail(scopeTaskId(scope)); } catch (e) {
-        toast(t("openFailed", { msg: e.message }), true);
-        scope = "all"; detail = null;
-      }
-    }
-  } else if (scopeKind(scope) === "emp") {
-    const e = scopeEmp(scope);
-    if (!employeeAlive(e.agent, e.employee)) scope = "all";
-  } else if (scopeKind(scope) === "acct" && !findAccount(scopeAgent(scope))) {
-    scope = "all";
+  const kind = scopeKind(scope);
+  if (kind === "acct" || kind === "emp") {
+    empPage = 1;
+    projPage = 1;
   }
   localStorage.setItem(SCOPE_KEY, scope);
-  render();
+  await loadState();
 }
 
 /* ---------- 右栏:核算范围头 + 入账/罚款/净额 ---------- */
@@ -1235,19 +1419,27 @@ function taskRow(task) {
 
 /* ---------- 右栏:单个项目组(钱包)与它的工号分账 ---------- */
 
-/* 工号行:一个分账口径。行内 = 工号 + 好评率/信誉/连击 + 任务数,右侧 = 分账净额。
-   写的是「分账」不是「余额」:钱只挂在项目组钱包上(core.employee_groups 是派生聚合)。 */
+/* 工号行:一个分账口径。行内 = 工号(完整值悬停可见)+ 战绩 + 最后活动,右侧 = 分账净额。
+   写的是「分账」不是「余额」:钱只挂在项目组钱包上。已解雇的挂徽标 —— 历史留着,
+   只是这个工号不能再登记新活,雇主得能看出来它是死号。 */
 function empRow(acct, e) {
   const row = rowBtn("emp-row");
   row.dataset.scope = empScope(acct.agent, e.employee);
+  if (e.status === "dismissed") row.dataset.dismissed = "true";
 
   const title = el("div", "title");
-  title.appendChild(empSpan("span", "emp-id", e.employee));
+  const line = el("div", "emp-line");
+  line.appendChild(empSpan("span", "emp-id", e.employee));
+  if (e.status === "dismissed") {
+    line.appendChild(el("span", "badge badge-fired", t("empDismissedBadge")));
+  }
+  title.appendChild(line);
   const bits = [t("tasksInLabel", { n: e.tasks || 0 }),
     t("goodRateLabel") + " " + goodRateText(e),
     t("reputationLabel") + " " + (e.reputation ?? 1).toFixed(2)];
   if (e.streak) bits.push(t("streakLabel") + " " + e.streak);
   if (e.team_fresh) bits.push(t("teamFreshLabel"));
+  if (e.last_activity) bits.push(t("lastActivity") + " " + String(e.last_activity).slice(0, 10));
   title.appendChild(el("small", "", bits.join(" · ")));
   row.appendChild(title);
 
@@ -1262,39 +1454,47 @@ function empRow(acct, e) {
 function renderAccount() {
   if (scopeKind(scope) === "emp") { renderEmployee(); return; }
   $("#empHead").innerHTML = "";
-  $("#acctProjectsSec").hidden = false;
   $("#empTaskSec").hidden = true;
+  $("#acctLists").hidden = false;
 
-  const box = $("#acctProjectRows");
-  const strayBox = $("#acctStrayRows");
-  const strayHead = $("#acctStrayHead");
   const acct = findAccount(scopeAgent(scope));
-  const ps = projectsOf(acct);
-  const strays = strayTasksOf(acct);
-  const emps = acct ? acct.employees : [];
+  /* 切片可能来自上一次带别的 agent 的请求(切组与轮询之间有一拍):按当前组再过滤一遍,
+     别让 A 组的工号出现在 B 组的账上。 */
+  const emps = employeeList().filter((x) => x.agent === (acct && acct.agent));
+  const ps = projectList().filter((x) => x.agent === (acct && acct.agent));
 
-  /* 工号分账排在项目前面:雇主先看「谁赚到钱」,再看活是怎么切分的 */
-  $("#acctEmpSec").hidden = false;
-  $("#acctEmpCount").textContent = t("acctEmpCount", { n: emps.length });
+  renderTabs();
+
+  /* 工号分账排在项目前面(标签顺序 = 阅读顺序):雇主先看「谁赚到钱」 */
   const empBox = $("#acctEmpRows");
   empBox.innerHTML = "";
-  if (!emps.length) {
+  if (!acct) {
+    empBox.appendChild(el("div", "empty", t("accountMissing")));
+  } else if (!emps.length) {
     empBox.appendChild(el("div", "empty", t("acctNoEmps")));
   } else {
     for (const e of emps) empBox.appendChild(empRow(acct, e));
   }
+  renderPager($("#empPager"), "employees",
+    (state && state.employee_page) || 1, (state && state.employee_pages) || 1,
+    (state && state.employee_total) || 0, (state && state.employee_dismissed) || 0);
 
-  $("#acctProjectCount").textContent = t("acctProjectCount", { n: ps.length });
+  const box = $("#acctProjectRows");
   box.innerHTML = "";
   if (!ps.length) {
     box.appendChild(el("div", "empty", acct ? t("acctNoProjects") : t("accountMissing")));
   } else {
     for (const p of ps) box.appendChild(projectRow(p));
   }
+  renderPager($("#projPager"), "projects",
+    (state && state.project_page) || 1, (state && state.project_pages) || 1,
+    (state && state.project_total) || 0, 0);
 
-  /* 兜底段:任务指向的项目行不存在时列在这里,点它直接进任务视图。
+  /* 兜底段:没挂到任何项目的活列在这里,点它直接进任务视图。
      文案挂在小标题上 —— section 本身只负责显隐,别拿它的 textContent 覆写。 */
-  strayBox.innerHTML = "";
+  const strays = strayTasksOf(acct);
+  const strayBox = $("#acctStrayRows");
+  const strayHead = $("#acctStrayHead");
   if (strays.length) {
     strayHead.hidden = false;
     $("#unfiledTitle").textContent = t("unfiledHead", { n: strays.length });
@@ -1313,8 +1513,7 @@ function renderEmployee() {
   const acct = findAccount(agent);
   const g = findEmployeeGroup(agent, employee);
 
-  $("#acctEmpSec").hidden = true;
-  $("#acctProjectsSec").hidden = true;
+  $("#acctLists").hidden = true;
   $("#acctStrayHead").hidden = true;
   $("#empTaskSec").hidden = false;
 
@@ -1340,11 +1539,13 @@ function renderEmployee() {
   head.appendChild(nav);
 
   const totals = totalsForScope(scope);
+  const fired = g && g.status === "dismissed";
   const card = el("div", "review-card");
   const main = el("div", "review-main");
   const title = el("p", "review-title");
   title.appendChild(empSpan("span", "emp-id", employee));
   title.appendChild(el("span", "review-cat", t("employeeLabel")));
+  if (fired) title.appendChild(el("span", "badge badge-fired", t("empDismissedBadge")));
   main.appendChild(title);
 
   const meta = el("p", "meta");
@@ -1377,6 +1578,37 @@ function renderEmployee() {
   rollMoney(big, signedMoney(totals.net));
   rollMoney($("#splitBar .split-num[data-split-key='net']"), signedMoney(totals.net));
   head.appendChild(card);
+
+  /* 人事:解雇与复职都不碰钱,只改在职状态 —— 所以按钮放在摘要卡下面,
+     而不是藏在设置弹窗里(雇主看到「已解雇」的同时就该能把它复职回去)。 */
+  if (g) {
+    const firedMeta = el("p", "meta");
+    if (fired) {
+      firedMeta.appendChild(el("span", "badge badge-fired", t("empDismissedBadge")));
+      if (g.fired_at) firedMeta.appendChild(el("span", "", " · " + t("firedMeta", { when: g.fired_at })));
+      if (g.reason) firedMeta.appendChild(el("span", "", " · " + t("firedReason", { why: g.reason })));
+      head.appendChild(firedMeta);
+    }
+
+    const ops = el("div", "emp-ops");
+    if (fired) {
+      const btn = el("button", "btn btn-compact btn-ghost", t("reinstateBtn"));
+      btn.type = "button";
+      btn.addEventListener("click", () => reinstateFromWeb(agent, employee));
+      ops.appendChild(btn);
+    } else {
+      const btn = el("button", "btn btn-compact btn-danger", t("fireBtn"));
+      btn.type = "button";
+      /* 「未编号」桶是散活的集合,不是一个真工号:服务端拒绝解雇空工号 */
+      btn.disabled = !employee;
+      if (!employee) btn.title = t("fireNeedsNumber");
+      btn.addEventListener("click", () => fireFromWeb(agent, employee));
+      ops.appendChild(btn);
+    }
+    head.appendChild(ops);
+  }
+
+  renderDismissalLog(head, g ? g.dismissals : null);
 
   const tasks = taskList().filter(
     (x) => x.assignee === agent && (x.employee || "") === employee)
@@ -1817,6 +2049,86 @@ async function deleteProjectGroup() {
   await setScope(p.agent ? acctScope(p.agent) : "all");
 }
 
+/* ---------- 详情拉取与人事操作 ---------- */
+
+/* 项目详情:/api/state 的 projects 只是当前页的切片,书签与流水里的跳转多半落在
+   别页上,所以按 id 单独拉一次。顺手把列表行要的聚合字段补上(详情接口不带聚合)。 */
+async function loadProjectDetail(id) {
+  const r = await fetch("/api/project/" + id, { headers: authHeaders() });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLocked(data.error); return; }
+  if (!r.ok || data.error) throw new Error(data.error || "HTTP " + r.status);
+  projDetail = {
+    project: Object.assign({}, data.project, {
+      task_count: (data.tasks || []).length,
+      net: data.total_net || 0,
+      entries: data.total_entries || 0,
+    }),
+    tasks: data.tasks || [],
+  };
+}
+
+/* 工号档案:在职状态与解雇记录都不在 /api/state 里(那是左栏要的聚合),按 agent+工号拉。
+   「未编号」桶照样能查 —— 它只是 employee='' 的一个分账口径。 */
+async function loadEmployeeDetail(agent, employee) {
+  const q = new URLSearchParams({ agent, employee: employee || "" });
+  const r = await fetch("/api/employee?" + q.toString(), { headers: authHeaders() });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLocked(data.error); return; }
+  if (!r.ok || data.error) throw new Error(data.error || "HTTP " + r.status);
+  /* 工号在这套账里什么都没有就当不存在:留 null,让调用方按「没了」退回全部视图 */
+  empDetail = (data.tasks || data.entries || data.status === "dismissed")
+    ? data
+    : null;
+}
+
+/* 解雇/复职:都不碰钱,只改在职状态 + 记一条人事流水。所以先确认再发 —— 雇主误点
+   「解雇」会立刻关掉一个正在接活的工号,虽然可撤销,但那一拍里它报不了工。 */
+async function fireFromWeb(agent, employee) {
+  if (!employee) { toast(t("missingNumber"), true); return; }
+  if (!window.confirm(t("confirmFire", { emp: empLabel(employee) }))) return;
+  const reason = window.prompt(t("askReason"), "") || "";
+  const data = await postJSON("/api/fire", { agent, employee, reason }, null, "");
+  if (!data) return;
+  empDetail = null;
+  toast(t("firedToast", { emp: empLabel(employee) }));
+  await loadState();
+}
+
+async function reinstateFromWeb(agent, employee) {
+  if (!employee) { toast(t("missingNumber"), true); return; }
+  if (!window.confirm(t("confirmReinstate", { emp: empLabel(employee) }))) return;
+  const data = await postJSON("/api/reinstate", { agent, employee }, null, "");
+  if (!data) return;
+  empDetail = null;
+  toast(t("reinstatedToast", { emp: empLabel(employee) }));
+  await loadState();
+}
+
+/* 解雇流水:人事记录,不是钱。有就列出来 —— 「已解雇」这个徽标要有依据:
+   为什么被除名、谁动的手、后来有没有复职。 */
+function renderDismissalLog(head, events) {
+  if (!events || !events.length) return;
+  const log = el("div", "dismissal-log");
+  const title = el("h3", "", t("dismissalTitle"));
+  title.appendChild(el("span", "count", t("dismissalCount", { n: events.length })));
+  log.appendChild(title);
+  const list = el("ul", "dismissal-list");
+  for (const d of events) {
+    const li = el("li", "dismissal-item");
+    const modeKey = d.mode === "auto" ? "dismissalModeAuto"
+      : d.mode === "reinstate" ? "dismissalModeReinstate" : "dismissalModeManual";
+    const bits = [t(modeKey), d.actor || "employer", (d.ts || "").slice(0, 16)];
+    if (d.loss) bits.push(t("dismissalLoss", { amt: money(d.loss) }));
+    if (d.undone) bits.push(t("dismissalUndone"));
+    li.appendChild(el("span", "dismissal-what", bits.join(" · ")));
+    if (d.reason) li.appendChild(el("span", "dismissal-reason", d.reason));
+    list.appendChild(li);
+  }
+  log.appendChild(list);
+  head.appendChild(log);
+}
+
 /* ---------- 数据加载 ---------- */
 
 /* 账本接口(GET/POST)都要带雇主密钥:没密钥就 401,前端弹登录提示 */
@@ -1837,7 +2149,9 @@ async function loadDetail(taskId) {
 
 async function loadState() {
   try {
-    const r = await fetch("/api/state", { headers: authHeaders() });
+    /* 带上当前的组与两个页码:不带的话轮询会把正在看的工号/项目页拽回第一页 */
+    const q = stateQuery();
+    const r = await fetch("/api/state" + (q ? "?" + q : ""), { headers: authHeaders() });
     const data = await r.json().catch(() => ({}));
     if (r.status === 401) { showLocked(data.error); return; }
     if (!r.ok || data.error) throw new Error(data.error || "HTTP " + r.status);
@@ -1846,19 +2160,32 @@ async function loadState() {
     authLocked = false;
     const lb = document.querySelector(".locked-banner");
     if (lb) lb.remove();
+
+    /* 分页之后实体不在当前页上 ≠ 实体没了:先按 id 补一次详情再判存活。
+       工号的在职状态与解雇记录只在 /api/employee 里,所以工号视图每轮都重拉一次
+       (一次极小的 GET),不然自动解雇发生后徽标和流水会停在旧值上。 */
+    const kind = scopeKind(scope);
+    if (kind === "project" && !findProject(scopeProjectId(scope))) {
+      try { await loadProjectDetail(scopeProjectId(scope)); } catch { projDetail = null; }
+    } else if (kind === "emp") {
+      const e = scopeEmp(scope);
+      try { await loadEmployeeDetail(e.agent, e.employee); } catch { empDetail = null; }
+    }
+
     /* 选中的范围没了就退回「全部」:账户没了退 acct,工号没了退 emp,
        项目没了退 project,任务没了退 task —— 三种 kind 各自查自己的实体,别互相串门。 */
-    const kind = scopeKind(scope);
     const alive = kind === "all"
       ? true
       : kind === "acct" ? !!findAccount(scopeAgent(scope))
       : kind === "emp" ? employeeAlive(scopeEmp(scope).agent, scopeEmp(scope).employee)
       : kind === "project" ? !!findProject(scopeProjectId(scope))
       : !!findTask(scopeTaskId(scope));
-    if (!alive) { scope = "all"; detail = null; localStorage.setItem(SCOPE_KEY, "all"); }
-    else if (kind === "task" && !detail) {
+    if (!alive) {
+      scope = "all"; detail = null; projDetail = null; empDetail = null;
+      localStorage.setItem(SCOPE_KEY, "all");
+    } else if (kind === "task" && !detail) {
       /* 刷新/重开页面时 scope 从 localStorage 恢复,但 detail 是空的:
-         这里补一次详情拉取,否则项目页会显示「项目不存在」。 */
+         这里补一次详情拉取,否则任务页会显示「任务不存在」。 */
       try { await loadDetail(scopeTaskId(scope)); }
       catch { detail = null; }
     }
@@ -1894,11 +2221,42 @@ function renderLocked() {
   panel.prepend(banner);
 }
 
+/* 自动解雇线:阈值只在服务端环境变量里改,这里给雇主看当前生效的口径(只读)。 */
+function syncFirePolicy() {
+  const box = $("#firePolicy");
+  if (!box) return;
+  const p = state && state.fire_policy;
+  if (!p) { box.textContent = t("firePolicyPending"); return; }
+  const parts = [];
+  if (p.total_fines_fen) parts.push(t("fireRuleTotal", { amt: money(p.total_fines_fen) }));
+  if (p.single_loss_fen) parts.push(t("fireRuleSingle", { amt: money(p.single_loss_fen) }));
+  box.textContent = parts.length
+    ? t("firePolicyPrefix") + parts.join(t("firePolicyJoin")) + t("firePolicySuffix")
+    : t("firePolicyOff");
+}
+
+/* 账户页的两个标签页。切换 = 显隐(两块切片都已经在 state 里),方向键走位。 */
+function setupTabs() {
+  const tabs = [$("#tabEmployees"), $("#tabProjects")];
+  tabs.forEach((tab) => {
+    tab.addEventListener("click", () => setTab(tab.dataset.tab));
+    tab.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+      ev.preventDefault();
+      const i = tabs.findIndex((x) => x === document.activeElement);
+      const next = tabs[(i + (ev.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      setTab(next.dataset.tab);
+    });
+  });
+}
+
 function render() {
   if (!state) { if (authLocked) renderLocked(); return; }
   renderRail();
   renderScopeHead();
   syncRules();   /* 验收标准在设置弹窗里,跟核算范围无关,每轮都同步一次 */
+  syncFirePolicy();
   const kind = scopeKind(scope);
   $("#scopeAll").hidden = kind !== "all";
   /* 账户视图与工号视图共用同一块面板容器:工号只是账户的一个下钻口径 */
@@ -2224,6 +2582,7 @@ function setupPolling() {
 
 applyLang();
 setupRail();
+setupTabs();
 setupEntryForm();
 setupDanger();
 setupTheme();
