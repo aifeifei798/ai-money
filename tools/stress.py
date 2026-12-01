@@ -367,10 +367,14 @@ def run_load(db: Path, mode: str, agents: int, ops: int, port: int,
     srv = None
     if mode == "http":
         env = {**os.environ, "AIMONEY_DB": str(db), "AIMONEY_MCP_TOKEN": token}
+        # server 的日志必须落盘,不能 PIPE:没人读的话管道缓冲(64KB)写满后
+        # server 会卡在 write 上 —— 那会让端到端数字测的是「谁先把日志写完」。
+        # 而且 `❌ 内部错误` 的 traceback 只在 server 侧,不落盘就归不了因。
+        slog = open(db.with_suffix(".server.log"), "w", encoding="utf-8")
         srv = subprocess.Popen(
             [sys.executable, "-m", "aimoney", "mcp-serve", "--db", str(db),
              "--port", str(port), "--token", token, "--agent", "bench"],
-            cwd=str(REPO), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            cwd=str(REPO), env=env, stdout=slog, stderr=slog)
         ready = False
         probe = urllib.request.Request(
             f"http://127.0.0.1:{port}/mcp",
@@ -388,8 +392,13 @@ def run_load(db: Path, mode: str, agents: int, ops: int, port: int,
                 time.sleep(0.25)
         if not ready:
             srv.terminate()
-            print(f"[http] 服务没起来: {srv.stderr.read().decode()[:300]}",
-                  file=sys.stderr)
+            slog.close()
+            tail = ""
+            try:
+                tail = db.with_suffix(".server.log").read_text(encoding="utf-8")[-300:]
+            except OSError:
+                pass
+            print(f"[http] 服务没起来(server 日志尾部):{tail}", file=sys.stderr)
             raise SystemExit(2)
 
     stop = time.perf_counter() + (ops * 0.12 + 10)
@@ -417,6 +426,7 @@ def run_load(db: Path, mode: str, agents: int, ops: int, port: int,
             srv.wait(timeout=10)
         except subprocess.TimeoutExpired:
             srv.kill()
+        slog.close()
     return results, wall
 
 
@@ -506,7 +516,7 @@ def print_report(report: dict, args) -> None:
           f"调用 {s['total_calls']} · {s['calls_per_s']} calls/s · "
           f"写 {s['writes_per_s']} 笔/s")
     c = s["connect_ms"]
-    print(f"每个进程建 Store/Server: min {c['min']}ms / median {c['median']}ms / max {c['max']}ms")
+    print(f"每个 worker 建客户端/Store: min {c['min']}ms / median {c['median']}ms / max {c['max']}ms")
     print(f"{'op':<20}{'n':>7}{'mean':>9}{'p50':>9}{'p95':>9}{'p99':>9}{'max':>10}")
     for row in s["table"]:
         print(f"{row['op']:<20}{row['n']:>7}{row['mean_ms']:>9}"
