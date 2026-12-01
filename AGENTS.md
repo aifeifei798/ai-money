@@ -5,6 +5,7 @@
 给 AI Agent 的钱包 + 计件工资系统:AI 开工登记任务、干活,雇主按"对话即核算"记账
 (+工资 / −罚款,美元)。**零第三方依赖**(Python 3.10+ 标准库),单文件 SQLite。
 概念模型与完整文档见 `README.md`,改敏感区(职级/货币/防作弊)前先读它。
+开源许可是 **Apache License 2.0**(`LICENSE`,署名 aifeifei798);改许可要走仓库维护者,别顺手换协议。
 
 ## 当前模型(改过三轮,勿回退)
 
@@ -38,7 +39,7 @@ Dockerfile / docker-compose.yml / .github/workflows/docker.yml
 ```
 
 - **防自发自付是硬边界**:AI 侧(cli/MCP)不允许出现任何资金操作;`settle/adjust/entry-edit/entry-del/task-del/project-del/wallet-del` 不许进 MCP 工具列表;每笔资金变动必挂 task_id + verdict(+/−) + reviewer;核算时往 `ledger` 追加流水,雇主纠错(`entry-edit`/`entry-del`)可改删流水;每次流水变动后必须调 `store.seal(conn)` 重算账本封条(HMAC-SHA256,密钥在 `data/ledger.key`);`aimoney audit` 必须保持能查出篡改(从流水重算钱包 + 校验封条)
-- **解雇不是资金操作,也不给 AI 侧**:`employment.status` + 追加一条 `dismissals` 是唯一副作用 —— 钱包、流水、结算单、余额一律原样保留,别在这里改钱,也别把 `fire`/`reinstate`/`dismissals` 加进 MCP 工具表(`tests/mcp_contract.py` 的 `MONEY_OPS` 盯着,AI 侧永远拿不到雇主的人事权)。两条自动解雇线在 `core.fire_thresholds()`(默认累计罚款 $300 / 单笔净负 $150,`AIMONEY_FIRE_TOTAL_FINES` / `AIMONEY_FIRE_SINGLE_LOSS` 按美元改,`0` 关掉这条);触发点在 `settle_task` 与 `edit_entry` 的 `_maybe_auto_fire`,按「工号 × 项目组」算亏,不按团队;已解雇的工号不再补记第二条事件,复职归雇主手动(删掉那笔罚款也不自动放人)
+- **解雇不是资金操作,也不给 AI 侧**:`employment.status` + 追加一条 `dismissals` 是唯一副作用 —— 钱包、流水、结算单、余额一律原样保留,别在这里改钱,也别把 `fire`/`reinstate`/`dismissals` 加进 MCP 工具表(`tests/mcp_contract.py` 的 `MONEY_OPS` 盯着,AI 侧永远拿不到雇主的人事权)。它是**内部标记不是拉黑**:解雇期间雇主照样能派活,`start_work` 不拦,只把状态与「离复职线还差多少」报回(`employment_note`)。两条自动解雇线在 `core.fire_thresholds()`(默认累计罚款 $300 / 单笔净负 $150,`AIMONEY_FIRE_TOTAL_FINES` / `AIMONEY_FIRE_SINGLE_LOSS` 按美元改,`0` 关掉这条);复职线走 `core.rehire_threshold()`(`AIMONEY_REHIRE_NET`,默认 $100,`0` = 只许雇主手动放人)。触发点统一在 `settle_task`/`edit_entry` 落流水后的 `_employment_transition`:在职的查解雇线(`_maybe_auto_fire`,累计罚款**只数上次复职之后**的,`rehired_at` 兼作计罚起点 —— 否则刚放回来的人会在第一笔小罚款上被再开掉一次),已解雇的查复职线(`_maybe_auto_rehire`,解雇后在本项目组名下**净赚**(实收 − 罚款)够线就自动回组:解雇那条标 `undone`、补一条 `mode='rehired'`、结算单带 `[🔓 自动复职]`)。自动复职是单向闸门 —— 删流水只会让净额变小,不会把人再收回去;已解雇的也不再补记第二条解雇事件。手动 `fire` 拒空工号(「未编号」桶会连坐),但自动解雇能打进它,所以 `reinstate --employee ""` 必须能用(前端别拦)
 - **项目是元数据,不是钱**:`projects(id, agent, session, name, created_at, updated_at)`,`UNIQUE (agent, session)`;分组键走 `_norm_session/_project_key`,没传 session 落进 `store.UNFILED_SESSION` 哨兵桶(显示为「未归组」/Unfiled work);`tasks.project_id` 不挂外键,级联删除在 core 里显式做(`_purge_tasks`)。`project_id`/`self_grade`/`tags` 刻意**不在** `LEDGER_SEAL_FIELDS` 里 —— 加了它们老库封条会全部作废
 - **工号是派生账,不是资金入口**:`tasks.employee` 只是归属标签,余额永远只从 `wallets.agent` 走;`employee_view`/`employee_groups` 用查询现算,手工调账(`ledger.task_id IS NULL`)不进任何分账与战绩。`employee` 同样**不在** `LEDGER_SEAL_FIELDS` 里 —— 加了它老库封条全废。分账 scope 约定 `emp:<encodeURIComponent(agent)>!<encodeURIComponent(employee)>`,按第一个 `!` 拆
 - **删东西有两个口径**:`task-del <task_id>` 删单个任务(流水 + 结算单一起清,余额按净额扣回,名下没任务的项目顺带删,结果带 `project_pruned`);`project-del <project_id>` 删整条会话级联扣回。v0.3 的 `project-del`(其实是删账户)在 v0.4 改名成 `task-del`,升级时别搞混
@@ -49,7 +50,7 @@ Dockerfile / docker-compose.yml / .github/workflows/docker.yml
 ## 常用命令
 
 ```bash
-python3 -m unittest discover -s tests   # 202 个测试,改动后必须全绿
+python3 -m unittest discover -s tests   # 209 个测试,改动后必须全绿
 ./serve.sh start|stop|restart|status|logs   # 服务管理(本机),默认端口 17788
 ./serve.sh agents                       # 把 MCP 注册进 ZCode/OpenCode + systemd 服务
 python3 -m aimoney mcp-serve --port 17790 --token <T>   # Streamable HTTP 版 MCP
