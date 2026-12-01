@@ -303,8 +303,10 @@ bin/aimoney     CLI entry (same as python3 -m aimoney)
 
 Run tests: `python3 -m unittest discover -s tests`
 
-Run the concurrency harness (stdlib only; never touches your real `data/aiwallet.db`,
-it refuses that path unless you pass `--force`):
+Run the concurrency harness (stdlib only). Before it runs, `guard()` refuses to
+target a database inside **any** git checkout, any file that already holds
+ledger/settlement rows, or a file some process has open — so a mistyped `--db`
+can't wipe your real `data/aiwallet.db`. Only `--force` overrides that.
 
 ```bash
 python3 tools/stress.py --mode direct --agents 100 --ops 20 --writers 8 --fill 100000 --json

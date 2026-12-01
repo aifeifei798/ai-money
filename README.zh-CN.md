@@ -388,8 +388,9 @@ bin/aimoney     命令行入口(等价 python3 -m aimoney)
 
 跑测试:`python3 -m unittest discover -s tests`
 
-并发压测(`tools/stress.py`,纯标准库,默认绝不碰线上的 `data/aiwallet.db`,
-除非显式加 `--force`):
+并发压测(`tools/stress.py`,纯标准库)。跑之前有一道 `guard()`:目标只要**落在任何 git
+工作区里**、已经**有流水/结算单**、或被某个进程**开着**,就一律拒绝 —— 所以 `--db` 打错
+字不会把线上 `data/aiwallet.db` 重建掉,只有 `--force` 能越过它。
 
 ```bash
 python3 tools/stress.py --mode direct --agents 100 --ops 20 --writers 8 --fill 100000 --json

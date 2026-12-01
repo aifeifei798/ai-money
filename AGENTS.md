@@ -72,6 +72,12 @@ node ~/.agents/skills/design-forge/scripts/forge.mjs aimoney/www   # 改 www/ �
 - **MCP server 是长驻进程,改完代码不会自动重载**:客户端(OpenCode/ZCode)把 `mcp_server.py` 当 stdio 子进程一直挂着,老进程还在跑旧实现 —— 最典型的症状是 `start_work` 不带 `employee`,新活全部落进「未编号」桶(记账台「该项目组下的工号」与工资条里多出一条 `emp:<agent>!`)。改完身份/价带/工号逻辑要重启客户端(或 kill 那个进程);已经落错桶的活用 `aimoney task-move <id> --employee <id>` 补挂 —— 只有没记过账的活才改得动,已记账的活得雇主带 `--key`
 - **v0.4 改名兼容层**:core 里 `projects = task_accounts`、`project_detail(task_id)` → `task_detail` 是别名(不是旧实现);MCP 只列 `task_detail`,旧名 `project_detail` 留在 `HANDLERS` 里但不进 `TOOLS`。CLI 的 `task-del`/`project-del` 语义不同,别为了兼容把 `project-del` 改回删单任务
 - `AIMONEY_DB` 环境变量覆盖库路径;测试全用临时目录,不要往 `data/aiwallet.db`(真实钱包)写测试数据
+- **压测会删掉并重建目标库**:真踩过一次 —— 在 worktree 里跑 `tools/stress.py`,`REPO`
+  跟着脚本走(不是生产 checkout),旧护栏只比 `REPO/data/aiwallet.db`,于是
+  `--db /home/…/ai-money/data/aiwallet.db` 畅通无阻,线上账本被重建成压测库(线上进程
+  还握着被删的旧 inode,靠 `cat /proc/<pid>/fd/3` 把真数据捞了回来)。现在护栏看的是
+  **目标本身**:在任何 git 工作区里 / 已有流水或结算单 / 被别的进程开着 → 一律拒
+  (`--force` 才放行)。改 `guard()`/`make_db()` 必须同步 `tests/test_stress_guard.py`
 - **CLI 的 `--db/--agent/--key` 必须是 `argparse.SUPPRESS` 默认**:subparser 会把「子命令前面写的值」用默认覆盖掉(`aimoney --db /tmp/x.db start …` 曾直接写进真实钱包)。兜底统一在 `cli.main()`;把默认改回 `None`/env 就会重新踩这个坑
 - **库是 WAL 模式**:判断测试有没有污染 `data/aiwallet.db` 别用 `md5sum`(主文件不随写变动),查表行数;`tests/test_cli.py` 的 tearDown 有护栏
 - **`fire`/`reinstate` 的空工号是有意义的显式值**:自动解雇能打进「未编号」桶(`employee=""`),所以复职必须能传空。`main()` 里不能用 `args.employee or env` —— 那样 env 里的 `AIMONEY_EMPLOYEE` 会顶掉 `--employee ""`,解雇/复职错人;手动 `fire` 则明确拒绝空工号,只给自动解雇留这条路

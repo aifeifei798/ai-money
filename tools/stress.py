@@ -39,14 +39,82 @@ from aimoney.core import AImoney          # noqa: E402
 TASK_ID_RE = re.compile(r"#(\d+)")
 
 
+def guard(db: Path, force: bool) -> None:
+    """压测会**删掉并重建**目标库 —— 指错到生产账本就是直接写坏它。
+
+    只靠「是不是 REPO/data/aiwallet.db」不够:脚本可能在另一个 checkout / worktree
+    里跑,`REPO` 就指错了(真出过事故)。三道防线,`--force` 才放行:
+
+    1. 落在任何 git 工作区里(含别的 checkout、worktree 的 data/)
+    2. 目标已存在且是有内容的账本(流水或结算单非空)
+    3. 有进程正握着这个库(线上记账台 / stdio MCP server 在跑)
+    """
+    if force:
+        return
+    real = db.resolve()
+    for parent in (real, *real.parents):
+        if (parent / ".git").exists():
+            die(db, f"落在 git 工作区 {parent} 里")
+    if real.exists() and real.stat().st_size > 4096:
+        try:
+            c = sqlite3.connect(f"file:{real}?mode=ro", uri=True)
+            try:
+                got = c.execute("SELECT COUNT(*) AS c FROM ledger").fetchone()[0]
+                settled = c.execute("SELECT COUNT(*) AS c FROM settlements").fetchone()[0]
+            finally:
+                c.close()
+        except sqlite3.Error as e:
+            die(db, f"已存在但不是能读的 sqlite 库({e})")
+        if got or settled:
+            die(db, f"是已有账本({got} 笔流水 / {settled} 张结算单)")
+        # 空的 benchmark 库:允许就地重建(同一份库反复跑)。
+    if holders(real):
+        die(db, "有进程正开着这个库(线上服务在跑)")
+
+
+def die(db: Path, why: str) -> None:
+    print(f"[stress] {db} {why} —— 压测会删掉并重建它。换 --db 到临时目录,或加 --force",
+          file=sys.stderr)
+    raise SystemExit(2)
+
+
+def holders(path: Path) -> list[str]:
+    """哪些进程开着这个库(Linux /proc;其它平台返回空,当作查不到)。
+
+    排除自己:CLI 跑起来之后本进程的连接也算「开着的」。
+    """
+    out = []
+    me = os.getpid()
+    try:
+        for d in os.listdir("/proc"):
+            if not d.isdigit() or int(d) == me:
+                continue
+            fd_dir = f"/proc/{d}/fd"
+            try:
+                for fd in os.listdir(fd_dir):
+                    try:
+                        if Path(os.readlink(f"{fd_dir}/{fd}")).resolve() == path:
+                            cmd = Path(f"/proc/{d}/cmdline").read_bytes().split(b"\0")[0]
+                            out.append(f"{d}:{cmd.decode(errors='replace')}")
+                    except OSError:
+                        continue
+            except OSError:
+                continue
+    except OSError:
+        return []
+    return out
+
+
 # ---------- 造库 ----------
 
-def make_db(db: Path, agents: int, tasks_per_agent: int, fill: int) -> dict:
+def make_db(db: Path, agents: int, tasks_per_agent: int, fill: int,
+            force: bool = False) -> dict:
     """建库:agents 个项目组 × tasks_per_agent 个任务,再灌 fill 笔 amount=0 的流水。
 
     灌的流水金额 0、挂真任务 —— 钱包余额(Σ金额)不变,audit 照样过,
     但 ledger 表变长,把 seal() 的 O(N) 重算开销放大出来。
     """
+    guard(db, force)                    # 兜底:直接调这个函数也别写坏真账本
     for suffix in ("", "-wal", "-shm"):
         p = Path(str(db) + suffix)
         if p.exists():
@@ -464,21 +532,14 @@ def main() -> int:
     ap.add_argument("--no-seed", action="store_true")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--force", action="store_true",
-                    help="明知是生产账本也要压(默认会拦下 REPO/data/aiwallet.db)")
+                    help="明知是已有账本/在 git 工作区里也要压(默认拦下)")
     args = ap.parse_args()
 
     db = Path(args.db)
-    if not args.force:
-        live = REPO / "data" / "aiwallet.db"
-        try:
-            if db.resolve() == live.resolve():
-                print(f"[stress] {db} 是生产账本 —— 压测会把它写坏。换 --db 或加 --force",
-                      file=sys.stderr)
-                raise SystemExit(2)
-        except OSError:
-            pass
+    guard(db, args.force)
     seed = None if args.no_seed else make_db(db, args.agents,
-                                             args.tasks_per_agent, args.fill)
+                                             args.tasks_per_agent, args.fill,
+                                             args.force)
     if seed:
         print("seed:", json.dumps(seed, ensure_ascii=False), file=sys.stderr)
 
