@@ -27,9 +27,14 @@ class McpSmokeTest(unittest.TestCase):
         env["AIMONEY_DB"] = str(cls.db)
         env["AIMONEY_AGENT"] = "coder-1"
         env.pop("AIMONEY_ADMIN_KEY", None)
-        # 工号/会话必须清空:残留的 AIMONEY_* 会让「没传工号」这条断言失去意义
+        # 工号/会话必须清空:残留的 AIMONEY_* 会让「没传工号」这条断言失去意义。
+        # 客户端注入的会话 id 同理 —— 测试跑在 ZCode / Claude Code 里时会随环境
+        # 继承下来,不清掉的话 session 兜底就不再是「没有兜底」了。
         env.pop("AIMONEY_EMPLOYEE", None)
         env.pop("AIMONEY_SESSION", None)
+        env.pop("ZCODE_SESSION_ID", None)
+        env.pop("CLAUDE_SESSION_ID", None)
+        env.pop("CLAUDE_CODE_SESSION_ID", None)
         # cwd 设为 / 验证任意目录下脚本 bootstrap 均可用
         cls.proc = subprocess.Popen(
             [sys.executable, str(REPO / "aimoney" / "mcp_server.py")],
@@ -65,14 +70,24 @@ class McpSmokeTest(unittest.TestCase):
         self.assertIn("result", resp)
         return resp["result"]["content"][0]["text"], resp["result"]["isError"]
 
-    def call_as(self, agent, name, args=None):
-        """另开一个以别的 agent 身份启动的 server —— 验证归属校验。"""
+    def call_as(self, agent, name, args=None, env_extra=None):
+        """另开一个以别的 agent 身份启动的 server —— 验证归属校验。
+
+        `env_extra` 用于模拟客户端注入的身份变量(如 ZCODE_SESSION_ID),
+        这些变量在 setUp 里已被清空,只有这里显式塞进来才测得到兜底路径。
+        """
         env = os.environ.copy()
         env["AIMONEY_DB"] = str(self.db)
         env["AIMONEY_AGENT"] = agent
         env.pop("AIMONEY_ADMIN_KEY", None)
         env.pop("AIMONEY_EMPLOYEE", None)
         env.pop("AIMONEY_SESSION", None)
+        # 注入的会话 id 同样先清:不然测试跑在 ZCode 里时,真实 ZCODE_SESSION_ID
+        # 抢在 env_extra 之前命中兜底链,测的就不是那条兜底了。
+        for k in ("ZCODE_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
+            env.pop(k, None)
+        for k, v in (env_extra or {}).items():
+            env[k] = v
         proc = subprocess.Popen(
             [sys.executable, str(REPO / "aimoney" / "mcp_server.py")],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -363,6 +378,68 @@ class McpSmokeTest(unittest.TestCase):
         text, err = self.call_tool("project_detail", {"task_id": id_a})
         self.assertFalse(err, text)
         self.assertIn("三级账户结构改造", text)
+
+    def test_client_session_env_fallback(self):
+        """没传 session/工号时,兜底到客户端注入的会话 id。
+
+        ZCode 侧的 MCP env 不配 AIMONEY_SESSION,工号与项目归组全靠 ZCODE_SESSION_ID
+        这一级兜底;没有它的话所有活都压进「未编号」桶 —— 信誉按 REPUTATION_FRESH
+        起步、跨会话战绩接不上。显式参数仍然优先,兜底只补空缺。
+        """
+        from aimoney.core import AImoney
+        m = AImoney(self.db)
+
+        text, err = self.call_as("zcode-a", "wallet_status",
+                                 env_extra={"ZCODE_SESSION_ID": "sess-1a2b"})
+        self.assertFalse(err, text)
+        self.assertIn("[👤 工号] sess-1a2b", text)
+
+        text, err = self.call_as("zcode-a", "start_work",
+                                 {"title": "兜底会话的活", "bounty": "200"},
+                                 env_extra={"ZCODE_SESSION_ID": "sess-1a2b"})
+        self.assertFalse(err, text)
+        tid = int(text.split("#")[1].split()[0])
+        self.assertEqual(m.task(tid)["employee"], "sess-1a2b")
+        self.assertEqual(m.get_project_detail(m.task(tid)["project_id"])["project"]["session"],
+                         "sess-1a2b")
+        # 兜底的 session 要一路走到账上:分账里得看得见这条活,不然信誉永远算不到它
+        text, err = self.call_as("zcode-a", "wallet_status",
+                                 env_extra={"ZCODE_SESSION_ID": "sess-1a2b"})
+        self.assertFalse(err, text)
+        self.assertIn("[👤 工号] sess-1a2b", text)
+        self.assertIn("1 个账户", text)
+
+        # Claude Code 注入的是 CLAUDE_SESSION_ID,同样兜得住
+        text, err = self.call_as("zcode-a", "wallet_status",
+                                 env_extra={"CLAUDE_SESSION_ID": "sess-cl9"})
+        self.assertFalse(err, text)
+        self.assertIn("[👤 工号] sess-cl9", text)
+
+        # 显式传了 session 就用显式的,env 兜底不抢
+        text, err = self.call_as("zcode-a", "wallet_status",
+                                 {"session": "ses-explicit"},
+                                 env_extra={"ZCODE_SESSION_ID": "sess-zz"})
+        self.assertFalse(err, text)
+        self.assertIn("[👤 工号] ses-explicit", text)
+
+    def test_explicit_empty_session_still_ungroups(self):
+        """session="" 是「挂回未归组桶」的显式写法,env 兜底不能把它吃掉。"""
+        from aimoney.core import AImoney
+        m = AImoney(self.db)
+
+        text, err = self.call_as("zcode-b", "start_work",
+                                 {"title": "先挂好", "bounty": "150", "session": "ses-b"},
+                                 env_extra={"ZCODE_SESSION_ID": "sess-env"})
+        self.assertFalse(err, text)
+        tid = int(text.split("#")[1].split()[0])
+        pid = m.task(tid)["project_id"]
+
+        text, err = self.call_as("zcode-b", "task_move",
+                                 {"task_id": tid, "session": ""},
+                                 env_extra={"ZCODE_SESSION_ID": "sess-env"})
+        self.assertFalse(err, text)
+        self.assertNotEqual(m.task(tid)["project_id"], pid)
+        self.assertEqual(m.get_project_detail(m.task(tid)["project_id"])["project"]["session"], "")
 
     def test_task_move_refiles_own_task_without_money(self):
         """改挂只动元数据:AI 能补挂自己的活、动不了别人的,钱与封条纹丝不动。"""

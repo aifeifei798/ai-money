@@ -11,7 +11,11 @@
 
 运行:python3 -m aimoney.mcp_server 或直接 python3 aimoney/mcp_server.py
 身份:环境变量 AIMONEY_AGENT(项目组,默认 default-agent)、AIMONEY_EMPLOYEE
-(工位/员工编号,没设就退回每次调用传的 session)、AIMONEY_SESSION(可选兜底)
+(工位/员工编号,没设就退回每次调用传的 session)、AIMONEY_SESSION(可选兜底)。
+session 再兜底到客户端注入的会话 id(`ZCODE_SESSION_ID` / `CLAUDE_SESSION_ID`):
+不配 AIMONEY_SESSION 也能按会话归组、开出独立工号,而不是全员落进「未编号」桶。
+注意 ZCode 不把会话 id 注进 MCP 子进程,这条兜底在那边落空 —— 需要按工具说明
+从 shell 里读变量再显式传 session。
 """
 from __future__ import annotations
 
@@ -56,10 +60,12 @@ SERVER_INSTRUCTIONS = (
     "7. 雇主可能写了验收标准:调 house_rules 读它,照着做能少被罚款。\n"
     "8. 身份是两级:agent = 项目组(钱只挂它),employee = 工号(分账、信誉、连击按它算,"
     "别的会话干崩不牵连你)。工号取法:显式声明(AIMONEY_EMPLOYEE / employee 参数)"
-    "优先,没声明就退回本次 session。start_work / task_move 传 session 为你的会话 id"
-    "(原样从 $OPENCODE_SESSION_ID 取,别手打抄错,抄错会开出幽灵工位)+ project 为这次"
-    "工作流名,同 session 的活自动聚在一起;忘了传或起错名调 task_move 补挂"
-    "(不动钱,只能挪你自己的活;已记过账的活工号不能改)。\n"
+    "优先,没声明就退回本次 session;两者都没传时自动兜底到客户端注入的会话 id"
+    "(ZCODE_SESSION_ID / CLAUDE_SESSION_ID),别手打抄错(抄错会开出幽灵工位)。有些"
+    "客户端(ZCode)不把会话 id 注进 MCP 子进程 —— 这种就从你的 shell 里读那个变量"
+    "原样传 session。start_work / task_move 的 project 是这次工作流名,同 session 的"
+    "活自动聚在一起;忘了传或起错名调 task_move 补挂(不动钱,只能挪你自己的活;"
+    "已记过账的活工号不能改)。\n"
     "9. 解雇是【内部机制】,不是拉黑:累计罚款或一笔大亏到线,系统就把你的工号标成"
     "「已解雇」—— 账照记、结算照发、雇主照样能给你派活。解雇后在这个项目组净赚够"
     "复职线(默认 $100,见 AIMONEY_REHIRE_NET)就自动回组。看到工资条上的 🚪 别拒绝干活,"
@@ -99,8 +105,9 @@ TOOLS = [
             "价带,上限 = 项目组价带上限 × 你这个工号的信誉系数(历史好评率,新工位"
             "0.5 起步),按实际工作量估,别习惯性报满上限。一个活只登记一次:同一件事"
             "别拆成多个账户刷收入。雇主记账时金额说了算 —— 你这一侧不动钱。"
-            "传 session(你的会话 id,$OPENCODE_SESSION_ID 之类)把同会话的活"
-            "归进同一个项目,方便雇主按会话看账;传 project 给这个项目起个显示名;"
+            "传 session(你的会话 id,从环境变量原样取,如 ZCode 的 $ZCODE_SESSION_ID、"
+            "OpenCode 的 $OPENCODE_SESSION_ID)把同会话的活归进同一个项目,"
+            "方便雇主按会话看账;传 project 给这个项目起个显示名;"
             "传 employee 指定工号(不传就退回 session)。"),
         "inputSchema": {
             "type": "object",
@@ -118,7 +125,8 @@ TOOLS = [
                              "description": "显式工号(可选):雇主给你起的工位名 / 长期分支名。"
                                            "不传就退回本次 session —— 分账、信誉、连击都按工号算"},
                 "session": {"type": "string",
-                            "description": "本次会话 id(如 $OPENCODE_SESSION_ID),"
+                            "description": "本次会话 id(从环境变量原样取,如"
+                                          " $ZCODE_SESSION_ID / $OPENCODE_SESSION_ID),"
                                           "同 agent + 同 session 复用同一个项目;不传走未归组桶"},
                 "project": {"type": "string",
                             "description": "项目显示名(一句话,如「三级账户结构改造」),"
@@ -227,7 +235,7 @@ TOOLS = [
             "【补挂/改名时调】改挂项目(纯元数据,不动钱、不动状态):把【你自己】"
             "名下的某个任务挂到新的 session 下,或改它的项目显示名。start_work 忘了"
             "传 session、或这次工作流名字起错了,用这个补救。session 传你的会话 id"
-            "(如 $OPENCODE_SESSION_ID);不传只改名,project 不传则保留现有项目名。"
+            "(从环境变量原样取,如 $ZCODE_SESSION_ID);不传只改名,project 不传则保留现有项目名。"
             "改 session 时,**还没记过账**的活工号会跟着换成新 session;已经记过账的"
             "活工号不动(分账归属是历史事实),要纠正得雇主带密钥做。"),
         "inputSchema": {
@@ -235,7 +243,8 @@ TOOLS = [
             "properties": {
                 "task_id": {"type": "integer", "description": "要改挂的任务编号"},
                 "session": {"type": "string",
-                            "description": "目标会话 id($OPENCODE_SESSION_ID 之类);"
+                            "description": "目标会话 id(从环境变量原样取,如"
+                                          " $ZCODE_SESSION_ID / $OPENCODE_SESSION_ID);"
                                           "传 \"\" 表示挂回未归组桶"},
                 "project": {"type": "string",
                             "description": "项目显示名(一句话),不传则保留现有名字"},
@@ -296,7 +305,14 @@ class AgentServer:
                       or os.environ.get("AIMONEY_AGENT")
                       or "default-agent")
         self.employee = employee or os.environ.get("AIMONEY_EMPLOYEE")
-        self.session = session or os.environ.get("AIMONEY_SESSION")
+        # 兜底顺序:显式参数 > AIMONEY_SESSION > 客户端注入的会话 id。
+        # 最后两级是 ZCode / Claude Code 给子进程塞的(ZCODE_SESSION_ID /
+        # CLAUDE_SESSION_ID),没有它们的话工号一律是 ''(「未编号」桶),
+        # 信誉按 REPUTATION_FRESH 起步、跨会话战绩接不上。
+        self.session = (session
+                        or os.environ.get("AIMONEY_SESSION")
+                        or os.environ.get("ZCODE_SESSION_ID")
+                        or os.environ.get("CLAUDE_SESSION_ID"))
         self._m: AImoney | None = None
 
     @property
@@ -305,18 +321,25 @@ class AgentServer:
             self._m = AImoney()
         return self._m
 
+    def _sess(self, args: dict | None = None) -> str | None:
+        """本次调用的归组 session。
+
+        显式传了就用它 —— 空串是文档里写明的「挂回未归组桶」写法,不能被兜底吃掉;
+        没传这个键才退回 env / 客户端注入的会话 id。
+        """
+        args = args or {}
+        return args["session"] if "session" in args else self.session
+
     def _emp(self, args: dict | None = None) -> str:
         """本次调用的工号:显式参数 > env > 本次 session;都没有 → ''(未编号)。"""
         args = args or {}
-        return employee_of(args.get("employee") or self.employee,
-                           args.get("session") or self.session)
+        return employee_of(args.get("employee") or self.employee, self._sess(args))
 
     # ----- 工具实现(只读 + 干活登记/交活留痕,无资金操作) -----
 
     def t_wallet_status(self, args: dict) -> str:
         emp = self._emp(args)
-        w = self.m.wallet_view(self.agent, employee=emp,
-                               session=args.get("session") or self.session)
+        w = self.m.wallet_view(self.agent, employee=emp, session=self._sess(args))
         text = paystub.render_status(w)
         hints = []
         if w["n_unread_settlements"]:
@@ -330,14 +353,15 @@ class AgentServer:
         return text + "\n" + _next(" / ".join(hints))
 
     def t_start_work(self, args: dict) -> str:
+        sess = self._sess(args)
         t = self.m.start_work(
             self.agent, str(args["title"]), parse_money(str(args["bounty"])),
             parse_money(str(args.get("penalty") or "0")),
             str(args.get("desc") or ""), args.get("category"),
-            session=args.get("session"), project=args.get("project"),
-            employee=args.get("employee"))
+            session=sess, project=args.get("project"),
+            employee=args.get("employee") or self.employee)
         proj_hint = ""
-        if args.get("session") and t["project_id"]:
+        if sess and t["project_id"]:
             p = self.m.get_project_detail(t["project_id"])
             proj_hint = (f"\n   → 归入项目 #{t['project_id']}"
                          f"「{p['project']['name'] or '未命名'}」(同 session 自动复用)")
@@ -373,8 +397,7 @@ class AgentServer:
 
     def t_my_retro(self, args: dict) -> str:
         r = self.m.my_retro(self.agent, employee=self._emp(args),
-                           session=args.get("session") or self.session,
-                           scope=args.get("scope"))
+                           session=self._sess(args), scope=args.get("scope"))
         if not r["categories"]:
             return (paystub.render_retro(r) + "\n"
                     + _next("调 wallet_status 看自己的身价与价带"))
@@ -463,7 +486,10 @@ class AgentServer:
         return "\n".join(lines)
 
     def t_task_move(self, args: dict) -> str:
-        r = self.m.set_scope(int(args["task_id"]), session=args.get("session"),
+        # session 走兜底(没传这个键时别把人踢到未归组桶),但传了空串照旧挂回未归组;
+        # employee 只认显式参数 —— 改挂常是「只补项目名」,拿 env 工号去覆写会把活
+        # 凭空重新编号。
+        r = self.m.set_scope(int(args["task_id"]), session=self._sess(args),
                              project=args.get("project"), agent=self.agent,
                              employee=args.get("employee"))
         t = r["task"]
